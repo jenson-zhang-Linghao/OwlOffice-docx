@@ -92,8 +92,8 @@ flowchart LR
 ## 安装与运行
 
 ```bash
-git clone https://github.com/zhangjintao-china-123/hump-office-word.git
-cd hump-office-word
+git clone https://github.com/zhangjintao-china-123/hump-office-docx.git
+cd hump-office-docx
 npm install
 npm run dev
 ```
