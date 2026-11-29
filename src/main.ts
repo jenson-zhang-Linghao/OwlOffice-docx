@@ -10,8 +10,6 @@ import "./styles/ribbon.css";
 import "./styles/contextmenu.css";
 import "./styles/statusbar.css";
 
-document.title = "humpk-office";
-
 const app = document.getElementById("app");
 if (!app) {
   throw new Error("missing #app");

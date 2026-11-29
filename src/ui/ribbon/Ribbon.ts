@@ -2008,7 +2008,7 @@ export class Ribbon {
   private markup(): string {
     return `
       <div class="ho-word-ribbon-title">
-        <div class="ho-word-brand">humpk-office</div>
+        <div class="ho-word-brand">hump</div>
         <div class="ho-word-tabs">
           <button type="button" data-tab="home" class="is-on">开始</button>
           <button type="button" data-tab="insert">插入</button>

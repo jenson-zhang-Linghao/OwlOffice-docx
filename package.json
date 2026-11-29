@@ -1,9 +1,9 @@
 {
-  "name": "@humpk-office/word",
+  "name": "@hump/word",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "humpk-office Word",
+  "description": "hump Word",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
