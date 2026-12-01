@@ -1,5 +1,7 @@
 # hump Word
 
+[在线打开文档编辑器](https://zhangjintao-china-123.github.io/hump-office-docx/)
+
 浏览器里的 Word 文档查看与编辑器，面向 `.docx`（Office Open XML）。打开本地文件后按页排版绘制，再在画布上做有限编辑。
 
 本仓库是作者此前用 JavaScript 写的 Word 引擎的重写：在 Cursor 里把原 JS 实现转为 TypeScript，并按一类一文件继续拆模块、补排版和编辑。模型（按字双向链表、Canvas 即时绘制）沿用旧思路，代码是新写的 TS，不是机械翻译。

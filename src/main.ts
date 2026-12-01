@@ -153,37 +153,37 @@ workspace.newBlank();
 
 const demoName = new URLSearchParams(location.search).get("demo");
 if (demoName === "toc") {
-  void openNamedDocx("/toc-demo.docx", "toc-demo.docx");
+  void openDemo("toc-demo.docx");
 } else if (demoName === "header") {
-  void openNamedDocx("/header-demo.docx", "header-demo.docx");
+  void openDemo("header-demo.docx");
 } else if (demoName === "wrap") {
-  void openNamedDocx("/wrap-demo.docx", "wrap-demo.docx");
+  void openDemo("wrap-demo.docx");
 } else if (demoName === "paragraph") {
-  void openNamedDocx("/paragraph-demo.docx", "paragraph-demo.docx");
+  void openDemo("paragraph-demo.docx");
 } else if (demoName === "mix") {
-  void openNamedDocx("/mix-demo.docx", "mix-demo.docx");
+  void openDemo("mix-demo.docx");
 } else if (demoName === "table") {
-  void openNamedDocx("/table-demo.docx", "table-demo.docx");
+  void openDemo("table-demo.docx");
 } else if (demoName === "span") {
-  void openNamedDocx("/table-span-demo.docx", "table-span-demo.docx");
+  void openDemo("table-span-demo.docx");
 } else if (demoName === "link") {
-  void openNamedDocx("/link-demo.docx", "link-demo.docx");
+  void openDemo("link-demo.docx");
 } else if (demoName === "review") {
-  void openNamedDocx("/review-demo.docx", "review-demo.docx");
+  void openDemo("review-demo.docx");
 } else if (demoName === "review-track") {
-  void openNamedDocx("/review-track-demo.docx", "review-track-demo.docx");
+  void openDemo("review-track-demo.docx");
 } else if (demoName === "review-notes") {
-  void openNamedDocx("/review-notes-demo.docx", "review-notes-demo.docx");
+  void openDemo("review-notes-demo.docx");
 } else if (demoName === "graphic") {
-  void openNamedDocx("/graphic-demo.docx", "graphic-demo.docx");
+  void openDemo("graphic-demo.docx");
 } else if (demoName === "shape") {
-  void openNamedDocx("/shape-demo.docx", "shape-demo.docx");
+  void openDemo("shape-demo.docx");
 } else if (demoName === "math") {
-  void openNamedDocx("/math-demo.docx", "math-demo.docx");
+  void openDemo("math-demo.docx");
 } else if (demoName === "find") {
-  void openNamedDocx("/find-demo.docx", "find-demo.docx");
+  void openDemo("find-demo.docx");
 } else if (demoName === "pages") {
-  void openNamedDocx("/pages-demo.docx", "pages-demo.docx");
+  void openDemo("pages-demo.docx");
 }
 
 async function downloadDocx(): Promise<void> {
@@ -258,8 +258,13 @@ replaceImageInput.addEventListener("change", async () => {
   }
 });
 
-async function openNamedDocx(source: ArrayBuffer | string, name: string): Promise<void> {
-  const data = typeof source === "string" ? await (await fetch(source, { cache: "no-store" })).arrayBuffer() : source;
+async function openDemo(name: string): Promise<void> {
+  const response = await fetch(`${import.meta.env.BASE_URL}${name}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Unable to load demo document: ${name}`);
+  await openNamedDocx(await response.arrayBuffer(), name);
+}
+
+async function openNamedDocx(data: ArrayBuffer, name: string): Promise<void> {
   const document = await new DocxReader().read(data);
   document.fileName = name;
   workspace.load(document);
