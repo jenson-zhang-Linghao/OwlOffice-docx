@@ -26,6 +26,7 @@ const FORMAT: Partial<Record<ContextMenuAction, FormatAction>> = {
   indentMore: { type: "indentStep", value: 1 },
   indentLess: { type: "indentStep", value: -1 },
   spacing1: { type: "lineSpacing", value: "1" },
+  spacing115: { type: "lineSpacing", value: "1.15" },
   spacing15: { type: "lineSpacing", value: "1.5" },
   spacing2: { type: "lineSpacing", value: "2" },
   styleNormal: { type: "style", value: "normal" },

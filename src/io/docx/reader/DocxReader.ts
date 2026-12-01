@@ -30,7 +30,7 @@ export class DocxReader {
   readPackage(pack: DocxPackage): Document {
     const ctx = new ParseContext(pack);
     ctx.relationships = this.relationships.parse(pack.xml("word/_rels/document.xml.rels"));
-    ctx.styles = this.styles.parse(pack.xml("word/styles.xml"));
+    ctx.styles = this.styles.parse(pack.xml("word/styles.xml"), pack.has("word/theme/theme1.xml"));
     ctx.applyDefaults = true;
     ctx.numbering = this.numbering.parse(pack.xml("word/numbering.xml"));
     ctx.storyParser = this.story;

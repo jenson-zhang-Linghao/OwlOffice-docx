@@ -1,6 +1,15 @@
 import { mergeParagraphAttrs, type ParagraphAttrs } from "./ParagraphAttrs";
 import { mergeRunStyle, type RunStyle } from "./RunStyle";
 import type { TableBorders, TableInsets } from "../table/Table";
+import { halfPointToPx } from "../../shared/units";
+
+export const WORD_DEFAULT_PARAGRAPH: Readonly<ParagraphAttrs> = {
+  before: "0", after: "160", line: "278", lineRule: "auto",
+};
+
+export const WORD_DEFAULT_RUN: Readonly<RunStyle> = {
+  wAscii: "等线", wHAnsi: "等线", wEastAsia: "等线", fontSizeHalfPoint: 22, fontSizePx: halfPointToPx(22),
+};
 
 export interface StyleDefinition {
   styleId: string;

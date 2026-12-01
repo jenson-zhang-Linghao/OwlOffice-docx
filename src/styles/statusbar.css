@@ -13,6 +13,53 @@
   white-space: nowrap;
 }
 
+.ho-word-statusbar-page {
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.ho-word-statusbar-thanks {
+  box-sizing: border-box;
+  width: min(390px, calc(100vw - 24px));
+  padding: 20px;
+  border: 1px solid #d0dbe7;
+  border-radius: 10px;
+  background: #fff;
+  color: #23364c;
+  box-shadow: 0 12px 32px #15345430;
+  font-size: 14px;
+  white-space: normal;
+}
+
+.ho-word-statusbar-thanks::backdrop {
+  background: #26374c47;
+}
+
+.ho-word-statusbar-thanks h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.ho-word-statusbar-thanks p {
+  margin: 12px 0;
+}
+
+.ho-word-statusbar-thanks form {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.ho-word-statusbar-thanks button {
+  padding: 6px 16px;
+  border: 1px solid #285f9b;
+  border-radius: 4px;
+  background: #285f9b;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
 .ho-word-statusbar-count {
   padding-left: 16px;
   border-left: 1px solid #d5dce4;

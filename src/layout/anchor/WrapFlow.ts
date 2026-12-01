@@ -6,11 +6,9 @@ import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
 import { flagOff, flagOn } from "../../model/style/ParagraphAttrs";
 import type { PlacedAnchor } from "../../model/inline/PlacedAnchor";
-import { DEFAULT_FONT_SIZE } from "../LayoutConstants";
 import { twipToPx } from "../../shared/units";
 import { PunctCompressor } from "../line/PunctCompressor";
 import type { LayoutConstraints } from "../LayoutConstraints";
-import { fontSizeOf } from "../measure/FontSpec";
 import { MixSpacing } from "../measure/MixSpacing";
 import { LineMetrics } from "../line/LineMetrics";
 import { LinePositioner } from "../line/LinePositioner";
@@ -236,10 +234,8 @@ export class WrapFlow {
 
   private estimate(token: LayoutToken, isFirst: boolean, beforeHeight?: number): number {
     const paragraph = token.start.data.paragraph;
-    const size = Math.max(fontSizeOf(token.start.data.getStyle()), token.start.data.height, DEFAULT_FONT_SIZE);
-    const content = this.metrics.lineHeight(paragraph, size);
     const before = isFirst ? beforeHeight ?? this.metrics.beforeHeight(paragraph, true) : 0;
-    return Math.max(content + before, size);
+    return this.metrics.estimateWordHeight(token.start.data, before);
   }
 
   private bounds(token: LayoutToken, isFirst: boolean, contentWidth: number): Span {
@@ -454,33 +450,8 @@ export class WrapFlow {
         line.outlineLabel = label;
       }
     }
-    this.applyHeights(line, beforeHeight);
+    this.metrics.applyHeights(line, beforeHeight);
     this.positioner.place(line, contentWidth);
-  }
-
-  private applyHeights(line: Line, beforeHeight?: number): void {
-    let maxFont = DEFAULT_FONT_SIZE;
-    let node = line.startNode;
-    for (let i = 0; i < line.length; i += 1) {
-      if (!node) {
-        break;
-      }
-      if (node.data.kind === "drawing" && node.data.drawing) {
-        maxFont = Math.max(maxFont, node.data.drawing.height);
-      } else {
-        maxFont = Math.max(maxFont, fontSizeOf(node.data.getStyle()), node.data.height);
-      }
-      node = node.next;
-    }
-    line.maxCharHeight = maxFont;
-    line.beforeHeight = beforeHeight ?? this.metrics.beforeHeight(line.paragraph, line.isFirst);
-    line.afterHeight = this.metrics.afterHeight(line.paragraph, line.isLast);
-    const content = this.metrics.lineHeight(line.paragraph, maxFont);
-    const rule = line.paragraph?.attrs.lineRule;
-    const box = rule === "exact" ? content : Math.max(content, maxFont);
-    line.contentOffsetY = this.metrics.contentOffset(box, maxFont, line.paragraph?.attrs.textAlignment);
-    line.height = box + line.beforeHeight + line.afterHeight;
-    line.fullHeight = line.height;
   }
 
   private placePage(token: LayoutToken, y: number, pageH: number, lines: Line[]): number {

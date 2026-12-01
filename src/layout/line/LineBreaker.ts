@@ -1,10 +1,8 @@
 import { flagOff } from "../../model/style/ParagraphAttrs";
-import { DEFAULT_FONT_SIZE } from "../LayoutConstants";
 import { Line } from "../../model/line/Line";
 import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
 import { LayoutToken, gluedWidth } from "../token/LayoutToken";
-import { fontSizeOf } from "../measure/FontSpec";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
 import { PunctCompressor } from "./PunctCompressor";
@@ -39,7 +37,7 @@ export class LineBreaker {
       const last = currentLine.getLastNode();
       const next = last?.next;
       currentLine.isLast = !next || next.data.paragraph !== currentLine.paragraph;
-      this.applyHeights(currentLine);
+      this.metrics.applyHeights(currentLine);
       this.positioner.place(currentLine, contentWidth);
       lines.push(currentLine);
       state.line = null;
@@ -119,13 +117,7 @@ export class LineBreaker {
 
   /** 下一次分页从原有行框和段落属性开始，不能沿用上次合并或去掉的段间距。 */
   restoreSpacing(line: Line): void {
-    if (line.boxHeight === undefined) {
-      return;
-    }
-    line.beforeHeight = this.metrics.beforeHeight(line.paragraph, line.isFirst);
-    line.afterHeight = this.metrics.afterHeight(line.paragraph, line.isLast);
-    line.height = line.boxHeight + line.beforeHeight + line.afterHeight;
-    line.fullHeight = line.height;
+    this.metrics.restoreSpacing(line);
   }
 
   private startLine(token: LayoutToken, isFirst: boolean): Line {
@@ -266,28 +258,5 @@ export class LineBreaker {
 
   private lookaheadWidth(tokens: LayoutToken[], index: number): number {
     return gluedWidth(tokens, index);
-  }
-
-  private applyHeights(line: Line): void {
-    let maxFont = DEFAULT_FONT_SIZE;
-    let node = line.startNode;
-    for (let i = 0; i < line.length; i += 1) {
-      if (!node) {
-        break;
-      }
-      if (node.data.kind === "drawing" && node.data.drawing) {
-        maxFont = Math.max(maxFont, node.data.drawing.height);
-      } else {
-        maxFont = Math.max(maxFont, fontSizeOf(node.data.getStyle()), node.data.height);
-      }
-      node = node.next;
-    }
-    line.maxCharHeight = maxFont;
-    const content = this.metrics.lineHeight(line.paragraph, maxFont);
-    const rule = line.paragraph?.attrs.lineRule;
-    const box = rule === "exact" ? content : Math.max(content, maxFont);
-    line.contentOffsetY = this.metrics.contentOffset(box, maxFont, line.paragraph?.attrs.textAlignment);
-    line.boxHeight = box;
-    this.restoreSpacing(line);
   }
 }

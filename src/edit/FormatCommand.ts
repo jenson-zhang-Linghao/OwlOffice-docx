@@ -5,7 +5,7 @@ import type { Document } from "../model/document/Document";
 import type { LinkedNode } from "../model/list/LinkedList";
 import type { Word } from "../model/inline/Word";
 import type { ParagraphAttrs } from "../model/style/ParagraphAttrs";
-import type { StyleDefinition, StyleSheet } from "../model/style/StyleSheet";
+import { WORD_DEFAULT_PARAGRAPH, type StyleDefinition, type StyleSheet } from "../model/style/StyleSheet";
 import { ensureGalleryStyle, STYLE_GALLERY, type GalleryStyleKey } from "../model/style/StyleGallery";
 import { mergeRunStyle, type RunStyle } from "../model/style/RunStyle";
 import { coverFlow, formatRanges } from "../selection/MainWalk";
@@ -17,6 +17,9 @@ import type { EditContext } from "./EditContext";
 import { EditImpact } from "./EditImpact";
 import { renumberStory } from "./OutlineNumbering";
 import { rulerIndentPatch, type IndentBounds, type IndentMarker } from "./RulerIndent";
+
+export type LineSpacingPreset = "1" | "1.15" | "1.5" | "2" | "exact28";
+export type ParagraphGapPreset = "0" | "before6" | "after6" | "after8" | "both6";
 
 export type FormatAction =
   | { type: "bold" }
@@ -35,8 +38,8 @@ export type FormatAction =
   | { type: "indent"; value: "none" | "first2" | "hang2" | "left2" | "right2" }
   | { type: "indentStep"; value: 1 | -1 }
   | { type: "rulerIndent"; marker: IndentMarker; position: number; bounds: IndentBounds }
-  | { type: "lineSpacing"; value: "1" | "1.5" | "2" | "exact28" }
-  | { type: "paraGap"; value: "0" | "before6" | "after6" | "both6" }
+  | { type: "lineSpacing"; value: LineSpacingPreset }
+  | { type: "paraGap"; value: ParagraphGapPreset }
   | { type: "clear" };
 
 type RunSnap = {
@@ -101,6 +104,7 @@ export class FormatCommand implements EditCommand {
       return;
     }
     const patch = this.runPatch(ranges[0]);
+    const fontSize = this.action.type === "fontSizePt";
     if (ranges.length === 1 && ranges[0].collapsed()) {
       this.updatePending(mergeRunStyle(this.ctx.pendingRunStyle?.(), patch));
     }
@@ -110,8 +114,9 @@ export class FormatCommand implements EditCommand {
       if (!document) {
         continue;
       }
-      const target = ranges.length === 1 && range.collapsed() ? expandToRun(range) : range;
-      const before = this.applyRuns(document, target, patch);
+      const target = ranges.length === 1 && range.collapsed() ? expandToRun(range, fontSize) : range;
+      // The empty paragraph's only word is its paragraph mark.
+      const before = this.applyRuns(document, target, fontSize ? (word) => mergeRunStyle(word.getStyle(), patch) : patch);
       if (before.length) {
         styled = true;
         this.story = range.story;
@@ -381,10 +386,14 @@ export class FormatCommand implements EditCommand {
   }
 }
 
-function expandToRun(range: SelRange): SelRange {
+function expandToRun(range: SelRange, includeEmpty = false): SelRange {
   const node = runAtCaret(range);
-  if (!node || node.data.kind !== "text" || node.data.isEnterChar()) {
+  if (!node || node.data.kind !== "text") {
     return range;
+  }
+  if (node.data.isEnterChar()) {
+    if (!includeEmpty || node.pre?.data.paragraph === node.data.paragraph) return range;
+    return new SelRange(range.story, new CaretPos(range.story, node, false), new CaretPos(range.story, node, true));
   }
   const block = node.data.block;
   let start = node;
@@ -434,6 +443,9 @@ export function paragraphPatch(
     return { ...clearFirst };
   }
   if (action.type === "lineSpacing") {
+    if (action.value === "1.15") {
+      return { line: WORD_DEFAULT_PARAGRAPH.line, lineRule: "auto" };
+    }
     if (action.value === "1.5") {
       return { line: "360", lineRule: "auto" };
     }
@@ -451,6 +463,9 @@ export function paragraphPatch(
   }
   if (action.value === "after6") {
     return { ...clear, before: "0", after: "120" };
+  }
+  if (action.value === "after8") {
+    return { ...clear, before: "0", after: WORD_DEFAULT_PARAGRAPH.after };
   }
   if (action.value === "both6") {
     return { ...clear, before: "120", after: "120" };
@@ -488,7 +503,7 @@ export function indentPreset(attrs: ParagraphAttrs | undefined): "none" | "first
   return "none";
 }
 
-export function spacingPreset(attrs: ParagraphAttrs | undefined): "1" | "1.5" | "2" | "exact28" {
+export function spacingPreset(attrs: ParagraphAttrs | undefined): LineSpacingPreset {
   if (attrs?.lineRule === "exact") {
     return "exact28";
   }
@@ -499,10 +514,13 @@ export function spacingPreset(attrs: ParagraphAttrs | undefined): "1" | "1.5" | 
   if (line >= 300) {
     return "1.5";
   }
+  if (line === 276 || line === Number(WORD_DEFAULT_PARAGRAPH.line)) {
+    return "1.15";
+  }
   return "1";
 }
 
-export function gapPreset(attrs: ParagraphAttrs | undefined): "0" | "before6" | "after6" | "both6" {
+export function gapPreset(attrs: ParagraphAttrs | undefined): ParagraphGapPreset {
   const before = Number(attrs?.before) > 0 || Number(attrs?.beforeLines) > 0;
   const after = Number(attrs?.after) > 0 || Number(attrs?.afterLines) > 0;
   if (before && after) {
@@ -512,6 +530,9 @@ export function gapPreset(attrs: ParagraphAttrs | undefined): "0" | "before6" | 
     return "before6";
   }
   if (after) {
+    if (attrs?.after === WORD_DEFAULT_PARAGRAPH.after && !(Number(attrs?.afterLines) > 0) && attrs?.afterAutospacing !== "1") {
+      return "after8";
+    }
     return "after6";
   }
   return "0";

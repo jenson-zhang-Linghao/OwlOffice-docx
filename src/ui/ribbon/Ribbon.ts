@@ -1,4 +1,4 @@
-import type { FormatAction } from "../../edit/FormatCommand";
+import type { FormatAction, LineSpacingPreset, ParagraphGapPreset } from "../../edit/FormatCommand";
 import type {
   AlignAction,
   AlignReference,
@@ -166,8 +166,8 @@ export interface RibbonState {
   align: string;
   indent: "none" | "first2" | "hang2" | "left2" | "right2";
   canIndentLess: boolean;
-  lineSpacing: "1" | "1.5" | "2" | "exact28";
-  paraGap: "0" | "before6" | "after6" | "both6";
+  lineSpacing: LineSpacingPreset;
+  paraGap: ParagraphGapPreset;
   vertAlign?: "superscript" | "subscript" | "baseline";
   paragraphStyle?: GalleryStyleKey;
   characterStyle?: GalleryStyleKey;
@@ -2106,6 +2106,7 @@ export class Ribbon {
                 <button type="button" data-drop-toggle title="行距和段距">${RibbonIcons.spacing}</button>
                 <div class="ho-word-outline-menu">
                   <button type="button" data-spacing="1">1.0</button>
+                  <button type="button" data-spacing="1.15">1.15</button>
                   <button type="button" data-spacing="1.5">1.5</button>
                   <button type="button" data-spacing="2">2.0</button>
                   <button type="button" data-spacing="exact28">固定 28 磅</button>
@@ -2113,6 +2114,7 @@ export class Ribbon {
                   <button type="button" data-gap="0">段距 0</button>
                   <button type="button" data-gap="before6">段前 6 磅</button>
                   <button type="button" data-gap="after6">段后 6 磅</button>
+                  <button type="button" data-gap="after8">段后 8 磅</button>
                   <button type="button" data-gap="both6">段前段后 6 磅</button>
                 </div>
               </div>
@@ -2248,12 +2250,12 @@ function isIndent(value: string): value is "none" | "first2" | "hang2" | "left2"
   return value === "none" || value === "first2" || value === "hang2" || value === "left2" || value === "right2";
 }
 
-function isSpacing(value: string): value is "1" | "1.5" | "2" | "exact28" {
-  return value === "1" || value === "1.5" || value === "2" || value === "exact28";
+function isSpacing(value: string): value is LineSpacingPreset {
+  return value === "1" || value === "1.15" || value === "1.5" || value === "2" || value === "exact28";
 }
 
-function isGap(value: string): value is "0" | "before6" | "after6" | "both6" {
-  return value === "0" || value === "before6" || value === "after6" || value === "both6";
+function isGap(value: string): value is ParagraphGapPreset {
+  return value === "0" || value === "before6" || value === "after6" || value === "after8" || value === "both6";
 }
 
 function isAsianKind(value: string): value is AsianLayoutKind {

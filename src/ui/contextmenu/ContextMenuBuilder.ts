@@ -138,6 +138,7 @@ export class ContextMenuBuilder {
         item("indentLess", "减少缩进", state.canIndentLess, { icon: RibbonIcons.indentLess }),
         { kind: "separator" },
         item("spacing1", "单倍行距", true, { checked: state.lineSpacing === "1" }),
+        item("spacing115", "1.15 倍行距", true, { checked: state.lineSpacing === "1.15" }),
         item("spacing15", "1.5 倍行距", true, { checked: state.lineSpacing === "1.5" }),
         item("spacing2", "2 倍行距", true, { checked: state.lineSpacing === "2" }),
         { kind: "separator" },

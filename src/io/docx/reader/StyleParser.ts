@@ -1,4 +1,4 @@
-import { StyleSheet, type StyleDefinition } from "../../../model/style/StyleSheet";
+import { StyleSheet, WORD_DEFAULT_PARAGRAPH, WORD_DEFAULT_RUN, type StyleDefinition } from "../../../model/style/StyleSheet";
 import { attr, children, first, parseXml } from "../ooxml/XmlQuery";
 import { ParagraphPropertiesParser } from "./paragraph/ParagraphPropertiesParser";
 import { ParseContext } from "./ParseContext";
@@ -11,9 +11,11 @@ export class StyleParser {
   private runProperties = new RunPropertiesParser();
   private tableBorders = new TableBordersParser();
 
-  parse(xml: string | undefined): StyleSheet {
+  parse(xml: string | undefined, hasTheme = false): StyleSheet {
     const sheet = new StyleSheet();
     if (!xml) {
+      sheet.docDefaults = { ...WORD_DEFAULT_PARAGRAPH };
+      if (!hasTheme) sheet.docDefaultRun = { ...WORD_DEFAULT_RUN };
       return sheet;
     }
     const doc = parseXml(xml);
@@ -24,9 +26,8 @@ export class StyleParser {
     if (pPrDefault) {
       sheet.docDefaults = this.paragraphProperties.parse(pPrDefault, emptyCtx);
     }
-    if (rPrDefault) {
-      sheet.docDefaultRun = this.runProperties.parse(rPrDefault);
-    }
+    const fallback = !hasTheme && !first(rPrDefault, "w:rFonts") ? WORD_DEFAULT_RUN : undefined;
+    sheet.docDefaultRun = { ...fallback, ...this.runProperties.parse(rPrDefault) };
     for (const style of children(doc.documentElement, "w:style")) {
       const styleId = attr(style, "w:styleId");
       if (!styleId) {

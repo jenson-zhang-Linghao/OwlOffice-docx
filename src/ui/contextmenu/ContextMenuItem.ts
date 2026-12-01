@@ -1,4 +1,5 @@
 import type { PictureWrap } from "../../edit/PictureTransform";
+import type { LineSpacingPreset } from "../../edit/FormatCommand";
 import type { GalleryStyleKey } from "../../model/style/StyleGallery";
 
 export type ContextMenuAction =
@@ -20,6 +21,7 @@ export type ContextMenuAction =
   | "indentMore"
   | "indentLess"
   | "spacing1"
+  | "spacing115"
   | "spacing15"
   | "spacing2"
   | "styleNormal"
@@ -91,7 +93,7 @@ export interface TextMenuState {
   superscript: boolean;
   subscript: boolean;
   align: string;
-  lineSpacing: "1" | "1.5" | "2" | "exact28";
+  lineSpacing: LineSpacingPreset;
   style?: GalleryStyleKey;
   canIndentLess: boolean;
   hasLink: boolean;

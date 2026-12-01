@@ -9,6 +9,10 @@ import { Table, TableCell, TableColumn, TableRow } from "../../src/model/table/T
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
+import { StoryLayout } from "../../src/layout/StoryLayout";
+import { FallbackMeasurer } from "../../src/layout/measure/FallbackMeasurer";
+import { WordStreamBuilder } from "../../src/model/flatten/WordStreamBuilder";
+import { pxToPt } from "../../src/shared/units";
 
 function styledDoc(): Document {
   const document = new Document();
@@ -35,6 +39,41 @@ function styledDoc(): Document {
 }
 
 describe("DocxWriter", () => {
+  it("无样式的文档采用默认正文，导出并读回等线和段距", async () => {
+    const pack = DocxPackage.fromParts({ texts: {
+      "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Abc 中文</w:t></w:r></w:p></w:body></w:document>',
+    } });
+    const document = new DocxReader().readPackage(pack);
+    const reopened = await new DocxReader().read(await new DocxWriter().write(document));
+    const paragraph = reopened.paragraphs.head!.data;
+    expect(paragraph.attrs).toMatchObject({ before: "0", after: "160", line: "278", lineRule: "auto" });
+    expect(paragraph.blocks[0].style).toMatchObject({ wAscii: "等线", wEastAsia: "等线", fontSizeHalfPoint: 22 });
+  });
+
+  it("没有样式表的 22 磅报隶体保留 Word 的默认段落高度", async () => {
+    const paragraphs = ["Word 示例", "中文示例", "Latin example"].map((text) =>
+      `<w:p><w:r><w:rPr><w:rFonts w:ascii="Baoli TC" w:hAnsi="Baoli TC" w:eastAsia="Baoli TC"/><w:sz w:val="44"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`,
+    ).join("");
+    const pack = DocxPackage.fromParts({ texts: {
+      "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs}</w:body></w:document>`,
+    } });
+    const reader = new DocxReader();
+    const original = reader.readPackage(pack);
+    const reopened = await reader.read(await new DocxWriter().write(original));
+    for (const document of [original, reopened]) {
+      new WordStreamBuilder().buildStoryOnly(document);
+      const lines = new StoryLayout().layout(document, {
+        contentWidth: 600,
+        contentHeight: 900,
+        measurer: new FallbackMeasurer(),
+      });
+      expect(lines).toHaveLength(3);
+      const tops = lines.map((line) => line.top + line.beforeHeight);
+      expect(pxToPt(tops[1] - tops[0])).toBeCloseTo(54.27, 2);
+      expect(pxToPt(tops[2] - tops[1])).toBeCloseTo(54.27, 2);
+    }
+  });
+
   it("写出最小包的 5 个部件", async () => {
     const data = await new DocxWriter().write(new Document());
     const pack = await DocxPackage.open(data);

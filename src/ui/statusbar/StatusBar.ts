@@ -3,8 +3,12 @@ import type { Document } from "../../model/document/Document";
 import type { Workspace } from "../workspace/Workspace";
 import { MAX_ZOOM, MIN_ZOOM, stepZoom } from "../workspace/ZoomLevels";
 
+const EASTER_EGG_CLICKS = 5;
+const PAGE_CLICK_TIMEOUT_MS = 1000;
+
 export class StatusBar {
   private readonly page: HTMLElement;
+  private readonly thanks: HTMLDialogElement;
   private readonly characters: HTMLElement;
   private readonly tracking: HTMLElement;
   private readonly range: HTMLInputElement;
@@ -14,6 +18,8 @@ export class StatusBar {
   private countedDocument: Document | null = null;
   private countTimer: number | undefined;
   private zoomFrame: number | undefined;
+  private pageClicks = 0;
+  private lastPageClick = -Infinity;
   private readonly unsubscribe: () => void;
 
   constructor(private readonly host: HTMLElement, private readonly workspace: Workspace) {
@@ -28,8 +34,15 @@ export class StatusBar {
         <button type="button" data-zoom="in" aria-label="放大" title="放大">+</button>
         <button type="button" data-zoom="reset" aria-label="恢复 100% 缩放" title="恢复 100% 缩放"></button>
       </div>
+      <dialog class="ho-word-statusbar-thanks" aria-label="HumpWord · 彩蛋">
+        <h2>你找到了 HumpWord 的彩蛋！</h2>
+        <p>感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。</p>
+        <p>张劲涛（zhangjintao）<br>QQ：770932122</p>
+        <form method="dialog"><button type="submit" autofocus>确定</button></form>
+      </dialog>
     `;
     this.page = host.querySelector(".ho-word-statusbar-page")!;
+    this.thanks = host.querySelector(".ho-word-statusbar-thanks")!;
     this.characters = host.querySelector(".ho-word-statusbar-count")!;
     this.tracking = host.querySelector(".ho-word-statusbar-tracking")!;
     this.range = host.querySelector("input")!;
@@ -37,6 +50,7 @@ export class StatusBar {
     this.increase = host.querySelector('[data-zoom="in"]')!;
     this.reset = host.querySelector('[data-zoom="reset"]')!;
 
+    this.page.addEventListener("click", (event) => this.countPageClick(event));
     this.decrease.addEventListener("click", () => this.setZoom(stepZoom(workspace.viewport.zoom, -1)));
     this.increase.addEventListener("click", () => this.setZoom(stepZoom(workspace.viewport.zoom, 1)));
     this.reset.addEventListener("click", () => this.setZoom(1));
@@ -54,6 +68,18 @@ export class StatusBar {
     window.clearTimeout(this.countTimer);
     this.cancelZoom();
     this.host.replaceChildren();
+  }
+
+  private countPageClick(event: MouseEvent): void {
+    if (event.button !== 0 || this.thanks.open) return;
+    // 张劲涛（zhangjintao）的致谢彩蛋沿用桌面版的点击节奏。
+    const now = performance.now();
+    if (now - this.lastPageClick > PAGE_CLICK_TIMEOUT_MS) this.pageClicks = 0;
+    this.lastPageClick = now;
+    if (++this.pageClicks === EASTER_EGG_CLICKS) {
+      this.pageClicks = 0;
+      this.thanks.showModal();
+    }
   }
 
   private syncView(): void {

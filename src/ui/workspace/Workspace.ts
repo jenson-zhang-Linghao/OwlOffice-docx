@@ -20,6 +20,7 @@ import { DEFAULT_FONT_SIZE } from "../../layout/LayoutConstants";
 import { pxToPt, twipToPx } from "../../shared/units";
 import { fieldArgs, linkLabel, parseLinkInput } from "../../model/field/TextLink";
 import { mergeRunStyle, resolveFontFamily, type RunStyle } from "../../model/style/RunStyle";
+import { WORD_DEFAULT_PARAGRAPH, WORD_DEFAULT_RUN } from "../../model/style/StyleSheet";
 import { Clipboard, imageFileFromData, payloadFromData } from "../../edit/Clipboard";
 import { ClipboardPayload } from "../../edit/ClipboardPayload";
 import { CommentCommand } from "../../edit/CommentCommand";
@@ -557,8 +558,14 @@ export class Workspace {
 
   newBlank(): void {
     const document = new Document();
+    document.styles.docDefaults = { ...WORD_DEFAULT_PARAGRAPH };
+    document.styles.docDefaultRun = { ...WORD_DEFAULT_RUN };
     const paragraph = new Paragraph(1);
-    paragraph.addBlock(new Block());
+    paragraph.attrs = { ...document.styles.docDefaults };
+    paragraph.inheritedRunStyle = { ...document.styles.docDefaultRun };
+    const block = new Block();
+    block.style = { ...paragraph.inheritedRunStyle };
+    paragraph.addBlock(block);
     document.addParagraph(paragraph);
     new WordStreamBuilder().buildStoryOnly(document);
     this.load(document);

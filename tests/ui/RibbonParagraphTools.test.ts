@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AsianLayoutAction, AsianLayoutStateInfo } from "../../src/edit/AsianLayoutCommand";
+import type { FormatAction } from "../../src/edit/FormatCommand";
 import type { SortOptions, SortTargetInfo } from "../../src/edit/SortCommand";
 import type { TableBorderMode } from "../../src/edit/TableBorderApplier";
 import { Ribbon, type RibbonHost, type RibbonState } from "../../src/ui/ribbon/Ribbon";
@@ -9,6 +10,24 @@ afterEach(() => {
 });
 
 describe("功能区段落工具：中文版式、排序、编辑标记、底纹、边框", () => {
+  it("默认行距和 8 磅段后距可显示和选择", () => {
+    const actions: FormatAction[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const state = baseState();
+    state.lineSpacing = "1.15";
+    state.paraGap = "after8";
+    const ribbon = new Ribbon(host, stub(state, undefined, { applyFormat: (action) => actions.push(action) }));
+    const spacing = host.querySelector<HTMLButtonElement>('[data-spacing="1.15"]')!;
+    const after = host.querySelector<HTMLButtonElement>('[data-gap="after8"]')!;
+    expect(spacing.classList.contains("is-on")).toBe(true);
+    expect(after.classList.contains("is-on")).toBe(true);
+    spacing.click();
+    after.click();
+    expect(actions).toEqual([{ type: "lineSpacing", value: "1.15" }, { type: "paraGap", value: "after8" }]);
+    ribbon.destroy();
+  });
+
   it("中文版式菜单打开对应弹窗，实时预览并提交 apply 与 remove", () => {
     const actions: AsianLayoutAction[] = [];
     const host = document.createElement("div");

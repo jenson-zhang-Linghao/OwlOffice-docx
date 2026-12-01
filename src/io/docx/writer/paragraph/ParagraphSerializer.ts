@@ -22,7 +22,12 @@ export class ParagraphSerializer {
     if (paragraph.isTable) {
       return paragraph.table ? this.tableSerializer().serialize(paragraph.table) : "";
     }
-    const pPr = withSectPr(paragraphPropertiesXml(paragraph.attrs), sectPr);
+    const blocks = paragraph.blocks;
+    const empty = blocks.length === 1 && !blocks[0].text && !blocks[0].drawing && blocks[0].charType !== "page";
+    const mark = empty ? this.runs.propertiesOf({
+      fontSizeHalfPoint: blocks[0].style.fontSizeHalfPoint, fontSizePx: blocks[0].style.fontSizePx,
+    }) : "";
+    const pPr = withTrailingProperties(paragraphPropertiesXml(paragraph.attrs), mark + sectPr);
     const marks = bookmarkXml(paragraph);
     const runs = paragraph.toc ? this.tocRuns(paragraph, paragraph.toc) : this.bodyRuns(paragraph);
     const start = paragraph.bibliography?.start ? fieldChar("begin") + instrText(" BIBLIOGRAPHY ") + fieldChar("separate") : "";
@@ -224,14 +229,14 @@ function instrText(value: string): string {
   return `<w:r><w:instrText xml:space="preserve">${escapeXml(value)}</w:instrText></w:r>`;
 }
 
-function withSectPr(pPr: string, sectPr: string): string {
-  if (!sectPr) {
+function withTrailingProperties(pPr: string, trailing: string): string {
+  if (!trailing) {
     return pPr;
   }
   if (!pPr) {
-    return `<w:pPr>${sectPr}</w:pPr>`;
+    return `<w:pPr>${trailing}</w:pPr>`;
   }
-  return pPr.replace("</w:pPr>", `${sectPr}</w:pPr>`);
+  return pPr.replace("</w:pPr>", `${trailing}</w:pPr>`);
 }
 
 function bookmarkXml(paragraph: Paragraph): { start: string; end: string } {

@@ -2,11 +2,27 @@ import type { Paragraph } from "../../model/block/Paragraph";
 import type { Line } from "../../model/line/Line";
 import type { Word } from "../../model/inline/Word";
 import { flagOff } from "../../model/style/ParagraphAttrs";
+import { resolveFontFamily } from "../../model/style/RunStyle";
 import { outlineLabelWidth } from "../../model/style/OutlineLabel";
 import { parseNumber, twipToPx } from "../../shared/units";
 import { fontSizeOf } from "../measure/FontSpec";
 import { DEFAULT_FONT_SIZE, INDENT_CHAR_WIDTH, LINE_HEIGHT_RATIO } from "../LayoutConstants";
 import { snappedLineMultiple } from "./FontGrid";
+
+// Use the document font's vertical metrics even if the browser paints a substitute.
+const EAST_ASIAN_LEADING = 83 / 64;
+const DENG_XIAN_LINE_HEIGHT_RATIO = (1659 + 475) / 2048 * EAST_ASIAN_LEADING;
+const BAOLI_LINE_HEIGHT_RATIO = (1060 + 340) / 1000 * EAST_ASIAN_LEADING;
+const FONT_LINE_HEIGHT_RATIOS = new Map([
+  ["dengxian", DENG_XIAN_LINE_HEIGHT_RATIO],
+  ["等线", DENG_XIAN_LINE_HEIGHT_RATIO],
+  ["baoli sc", BAOLI_LINE_HEIGHT_RATIO],
+  ["baoli tc", BAOLI_LINE_HEIGHT_RATIO],
+  ["报隶-简", BAOLI_LINE_HEIGHT_RATIO],
+  ["报隶-繁", BAOLI_LINE_HEIGHT_RATIO],
+  ["報隸-簡", BAOLI_LINE_HEIGHT_RATIO],
+  ["報隸-繁", BAOLI_LINE_HEIGHT_RATIO],
+]);
 
 export function indentUnit(word: Word | null | undefined): number {
   const size = word ? fontSizeOf(word.getStyle()) : 0;
@@ -55,8 +71,9 @@ export class LineMetrics {
     return !flagOff(paragraph?.attrs.snapToGrid) && this.gridPitchPx != null && this.gridPitchPx > 0;
   }
 
-  lineHeight(paragraph: Paragraph | null, maxFontSize: number): number {
-    const size = Math.max(maxFontSize, DEFAULT_FONT_SIZE * 0.5);
+  lineHeight(paragraph: Paragraph | null, maxFontSize: number, naturalHeight?: number): number {
+    const size = maxFontSize > 0 ? maxFontSize : DEFAULT_FONT_SIZE;
+    const single = naturalHeight ?? size * LINE_HEIGHT_RATIO;
     const attrs = paragraph?.attrs;
     const line = parseNumber(attrs?.line);
     const rule = attrs?.lineRule;
@@ -65,15 +82,47 @@ export class LineMetrics {
     const fromTwip = line != null && line > 0 ? twipToPx(line) : 0;
     const snap = autoRule && this.snapsToGrid(paragraph);
     const rows = snap ? snappedLineMultiple(multiple, size, this.gridPitchPx!) : multiple;
-    const auto = snap ? this.gridPitchPx! * rows : size * LINE_HEIGHT_RATIO * multiple;
+    const auto = snap ? this.gridPitchPx! * rows : single * multiple;
 
     if (rule === "exact") {
       return fromTwip > 0 ? fromTwip : auto;
     }
     if (rule === "atLeast" && fromTwip > 0) {
-      return Math.max(fromTwip, size * LINE_HEIGHT_RATIO);
+      return Math.max(fromTwip, single);
     }
     return auto;
+  }
+
+  estimateWordHeight(word: Word, before: number): number {
+    const size = wordSize(word);
+    return Math.max(this.lineHeight(word.paragraph, size, naturalWordHeight(word, size)) + before, size);
+  }
+
+  applyHeights(line: Line, before?: number): void {
+    let maxSize = 0;
+    let naturalHeight = 0;
+    let node = line.startNode;
+    for (let i = 0; i < line.length && node; i += 1, node = node.next) {
+      const word = node.data;
+      const size = wordSize(word);
+      maxSize = Math.max(maxSize, size);
+      naturalHeight = Math.max(naturalHeight, naturalWordHeight(word, size));
+    }
+    const glyphHeight = maxSize || DEFAULT_FONT_SIZE;
+    const content = this.lineHeight(line.paragraph, glyphHeight, naturalHeight || undefined);
+    const box = line.paragraph?.attrs.lineRule === "exact" ? content : Math.max(content, glyphHeight);
+    line.maxCharHeight = glyphHeight;
+    line.contentOffsetY = this.contentOffset(box, glyphHeight, line.paragraph?.attrs.textAlignment);
+    line.boxHeight = box;
+    this.restoreSpacing(line, before);
+  }
+
+  restoreSpacing(line: Line, before?: number): void {
+    if (line.boxHeight === undefined) return;
+    line.beforeHeight = before ?? this.beforeHeight(line.paragraph, line.isFirst);
+    line.afterHeight = this.afterHeight(line.paragraph, line.isLast);
+    line.height = line.boxHeight + line.beforeHeight + line.afterHeight;
+    line.fullHeight = line.height;
   }
 
   /** auto/baseline/top 贴着行框上沿；center 居中；bottom 贴底。字高出框时从下边裁。 */
@@ -168,6 +217,18 @@ export class LineMetrics {
     }
     return DEFAULT_FONT_SIZE * LINE_HEIGHT_RATIO;
   }
+}
+
+function wordSize(word: Word): number {
+  return word.kind === "drawing" && word.drawing
+    ? word.drawing.height
+    : Math.max(fontSizeOf(word.block?.style), word.height);
+}
+
+function naturalWordHeight(word: Word, size: number): number {
+  const style = word.kind === "text" ? word.block?.style : undefined;
+  const family = style ? resolveFontFamily(style, word.intChar).toLowerCase() : "";
+  return size * (FONT_LINE_HEIGHT_RATIOS.get(family) ?? LINE_HEIGHT_RATIO);
 }
 
 function sideIndent(chars: number | undefined, twip: number | undefined, unit: number): number {

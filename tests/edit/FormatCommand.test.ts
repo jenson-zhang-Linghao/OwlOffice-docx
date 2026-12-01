@@ -15,6 +15,7 @@ import { SelRange } from "../../src/selection/SelRange";
 import type { StoryRef } from "../../src/selection/StoryRef";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
+import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 
 const body: StoryRef = { slot: "body" };
 
@@ -30,6 +31,35 @@ function doc(text: string): Document {
 }
 
 describe("FormatCommand", () => {
+  it("空段落字号可撤销，回车继承，导出时写到段落标记", async () => {
+    const document = doc("");
+    const mark = document.words.head!;
+    const selection = new Selection();
+    selection.collapse(new CaretPos(body, mark, false));
+    const mutator = new Mutator();
+    const ctx: EditContext = {
+      mutator, selection,
+      relayout: { apply: () => false } as unknown as Relayout,
+      documentOf: () => document, afterEdit: () => undefined,
+    };
+    const history = new History();
+    history.do(new FormatCommand(ctx, { type: "fontSizePt", value: 22 }));
+    expect(mark.data.getStyle()?.fontSizeHalfPoint).toBe(44);
+    history.undo();
+    expect(mark.data.getStyle()?.fontSizeHalfPoint).toBeUndefined();
+    history.redo();
+    mutator.insert(document, body, selection.caret()!, "\n");
+
+    const data = await new DocxWriter().write(document);
+    const pack = await DocxPackage.open(data);
+    expect(pack.xml("word/document.xml")?.match(/<w:pPr><w:rPr><w:sz w:val="44"\/>/g)).toHaveLength(2);
+    const opened = await new DocxReader().read(data);
+    expect(opened.paragraphText()).toEqual(["", ""]);
+    for (const paragraph of opened.paragraphs.toArray()) {
+      expect(paragraph.inheritedRunStyle?.fontSizeHalfPoint).toBe(44);
+    }
+  });
+
   it("字符样式只影响所选文字，拆分 run 后按原顺序保存和回读", async () => {
     const document = doc("abcde");
     const selection = new Selection();

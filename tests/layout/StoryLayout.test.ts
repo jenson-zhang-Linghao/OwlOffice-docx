@@ -9,6 +9,8 @@ import { FallbackMeasurer } from "../../src/layout/measure/FallbackMeasurer";
 import { StoryLayout } from "../../src/layout/StoryLayout";
 import { classifyChar } from "../../src/layout/classify/CharClass";
 import { TokenBuilder } from "../../src/layout/token/TokenBuilder";
+import { WORD_DEFAULT_PARAGRAPH, WORD_DEFAULT_RUN } from "../../src/model/style/StyleSheet";
+import { ptToPx, pxToPt } from "../../src/shared/units";
 
 function paragraph(text: string, id = 1): Paragraph {
   const p = new Paragraph(id);
@@ -94,6 +96,43 @@ describe("Token 词组", () => {
 });
 
 describe("StoryLayout", () => {
+  it.each([[6, 17.4], [11, 25.2], [14, 29.9], [22, 42.4]])(
+    "默认正文 %i 磅的中英文共用单倍行高",
+    (points, advance) => {
+      const document = doc("普通文字", "Latin text", "混排 text");
+      for (const item of document.paragraphs.toArray()) {
+        item.attrs = { ...WORD_DEFAULT_PARAGRAPH };
+        item.blocks[0].style = { ...WORD_DEFAULT_RUN, fontSizePx: ptToPx(points), fontSizeHalfPoint: points * 2 };
+      }
+      const lines = layout(document);
+      expect(lines).toHaveLength(3);
+      for (const line of lines) {
+        expect(pxToPt(line.boxHeight ?? 0) + 8).toBeCloseTo(advance, 1);
+      }
+      const contentTop = lines.map((line) => line.top + line.beforeHeight);
+      expect(pxToPt(contentTop[1] - contentTop[0])).toBeCloseTo(advance, 1);
+      expect(pxToPt(contentTop[2] - contentTop[1])).toBeCloseTo(advance, 1);
+    },
+  );
+
+  it("同一段里只有含大字的那一行增高", () => {
+    const document = new Document();
+    const item = new Paragraph(1);
+    item.attrs = { ...WORD_DEFAULT_PARAGRAPH };
+    for (const [text, points] of [["小字\n", 11], ["BIG", 22], ["小字\n下一行", 11]] as const) {
+      const block = new Block();
+      block.text = text;
+      block.style = { ...WORD_DEFAULT_RUN, fontSizePx: ptToPx(points), fontSizeHalfPoint: points * 2 };
+      item.addBlock(block);
+    }
+    document.addParagraph(item);
+    new WordStreamBuilder().buildStoryOnly(document);
+    const lines = layout(document);
+    expect(lines).toHaveLength(3);
+    expect(lines[0].boxHeight).toBeCloseTo(lines[2].boxHeight ?? 0, 4);
+    expect(lines[1].boxHeight).toBeCloseTo(2 * (lines[0].boxHeight ?? 0), 4);
+  });
+
   it("英文单词不断在词中，但比行宽时按字拆到下一行", () => {
     const document = doc("HelloWorld");
     const lines = layout(document, 40);
