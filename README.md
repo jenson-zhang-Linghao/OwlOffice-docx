@@ -1,6 +1,6 @@
 # hump Word
 
-[在线打开文档编辑器](https://zhangjintao-china-123.github.io/hump-office-docx/)
+[在线打开文档编辑器](https://jenson-zhang-linghao.github.io/hump-office-docx/)
 
 浏览器里的 Word 文档查看与编辑器，面向 `.docx`（Office Open XML）。打开本地文件后按页排版绘制，再在画布上做有限编辑。
 
@@ -94,7 +94,7 @@ flowchart LR
 ## 安装与运行
 
 ```bash
-git clone https://github.com/zhangjintao-china-123/hump-office-docx.git
+git clone https://github.com/jenson-zhang-Linghao/hump-office-docx.git
 cd hump-office-docx
 npm install
 npm run dev
