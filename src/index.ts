@@ -1,3 +1,4 @@
+export { DocReader, type DocImport } from "./io/doc/DocReader";
 export { DocxReader } from "./io/docx/reader/DocxReader";
 export { DocxPackage } from "./io/docx/ooxml/DocxPackage";
 export { WordStreamBuilder } from "./model/flatten/WordStreamBuilder";

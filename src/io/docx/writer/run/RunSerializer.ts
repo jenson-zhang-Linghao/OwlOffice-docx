@@ -49,6 +49,8 @@ export class RunSerializer {
     if (!value) {
       return "";
     }
+    if (value === "\t") return "<w:tab/>";
+    if (value === "\n") return "<w:br/>";
     const preserve = /^\s|\s$/.test(value) || value.includes("  ");
     const space = preserve ? ` xml:space="preserve"` : "";
     return `<w:t${space}>${escapeXml(value)}</w:t>`;

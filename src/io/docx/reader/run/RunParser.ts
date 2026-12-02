@@ -50,6 +50,7 @@ export class RunParser {
     const br = first(rNode, "w:br");
     if (br) {
       block.charType = attr(br, "w:type") ?? "textWrapping";
+      if (block.charType === "textWrapping" && !block.text) block.text = "\n";
     }
 
     const drawingNode = first(rNode, "w:drawing") ?? descendants(rNode, "w:drawing")[0];

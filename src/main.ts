@@ -1,3 +1,4 @@
+import { DocReader } from "./io/doc/DocReader";
 import { DocxReader } from "./io/docx/reader/DocxReader";
 import { Ribbon } from "./ui/ribbon/Ribbon";
 import { StatusBar } from "./ui/statusbar/StatusBar";
@@ -18,9 +19,10 @@ if (!app) {
 app.className = "ho-word-app";
 app.innerHTML = `
   <div id="ribbon"></div>
-  <input id="file" type="file" accept=".docx" hidden />
+  <input id="file" type="file" accept=".doc,.docx" hidden />
   <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
   <input id="replace-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
+  <div id="open-feedback" class="ho-word-open-feedback" role="status" hidden></div>
   <div id="workspace"></div>
   <footer id="statusbar" aria-label="文档状态"></footer>
 `;
@@ -29,9 +31,10 @@ const ribbonHost = app.querySelector<HTMLElement>("#ribbon");
 const fileInput = app.querySelector<HTMLInputElement>("#file");
 const imageInput = app.querySelector<HTMLInputElement>("#image");
 const replaceImageInput = app.querySelector<HTMLInputElement>("#replace-image");
+const openFeedback = app.querySelector<HTMLElement>("#open-feedback");
 const workspaceHost = app.querySelector<HTMLElement>("#workspace");
 const statusHost = app.querySelector<HTMLElement>("#statusbar");
-if (!ribbonHost || !fileInput || !imageInput || !replaceImageInput || !workspaceHost || !statusHost) {
+if (!ribbonHost || !fileInput || !imageInput || !replaceImageInput || !openFeedback || !workspaceHost || !statusHost) {
   throw new Error("app chrome missing");
 }
 
@@ -39,6 +42,7 @@ const workspace = new Workspace(workspaceHost);
 let replaceImageTarget: Drawing | undefined;
 new StatusBar(statusHost, workspace);
 let caption = "未命名文档";
+let openRequest = 0;
 
 const ribbon = new Ribbon(ribbonHost, {
   references: workspace,
@@ -63,7 +67,9 @@ const ribbon = new Ribbon(ribbonHost, {
     workspace.history.redo();
   },
   newBlank: () => {
+    openRequest++;
     caption = "未命名文档";
+    showOpenFeedback("");
     workspace.newBlank();
   },
   openFile: () => fileInput.click(),
@@ -191,7 +197,7 @@ async function downloadDocx(): Promise<void> {
   const blob = new Blob([data], {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
-  const name = caption.toLowerCase().endsWith(".docx") ? caption : `${caption}.docx`;
+  const name = caption.toLowerCase().endsWith(".docx") ? caption : `${caption.replace(/\.doc$/i, "")}.docx`;
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -232,8 +238,15 @@ fileInput.addEventListener("change", async () => {
   if (!file) {
     return;
   }
-  await openNamedDocx(await file.arrayBuffer(), file.name);
   fileInput.value = "";
+  const request = ++openRequest;
+  try {
+    await openNamedDocument(await file.arrayBuffer(), file.name, request);
+  } catch (error) {
+    if (request === openRequest) {
+      showOpenFeedback(`无法打开 ${file.name}。${error instanceof Error ? error.message : "读取文档失败"}`);
+    }
+  }
 });
 
 imageInput.addEventListener("change", async () => {
@@ -259,15 +272,26 @@ replaceImageInput.addEventListener("change", async () => {
 });
 
 async function openDemo(name: string): Promise<void> {
+  const request = ++openRequest;
   const response = await fetch(`${import.meta.env.BASE_URL}${name}`, { cache: "no-store" });
   if (!response.ok) throw new Error(`Unable to load demo document: ${name}`);
-  await openNamedDocx(await response.arrayBuffer(), name);
+  await openNamedDocument(await response.arrayBuffer(), name, request);
 }
 
-async function openNamedDocx(data: ArrayBuffer, name: string): Promise<void> {
-  const document = await new DocxReader().read(data);
+async function openNamedDocument(data: ArrayBuffer, name: string, request: number): Promise<void> {
+  const legacy = DocReader.matches(data) ? await new DocReader().read(data) : undefined;
+  const document = legacy?.document ?? await new DocxReader().read(data);
+  if (request !== openRequest) return;
   document.fileName = name;
   workspace.load(document);
   caption = name;
+  const warnings = legacy?.warnings;
+  showOpenFeedback(warnings?.length ? `已导入旧版 Word 文档。${warnings.join("、")}可能不完整。` : "");
   ribbon.sync();
+}
+
+function showOpenFeedback(message: string): void {
+  if (!openFeedback) return;
+  openFeedback.textContent = message;
+  openFeedback.hidden = !message;
 }
