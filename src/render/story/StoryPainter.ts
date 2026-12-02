@@ -12,7 +12,7 @@ import { cellDocumentHeight, cellFlowOrigin } from "../../layout/table/TableMetr
 import { asianBracketPair, splitAsianTwoLines } from "../../model/inline/AsianLayout";
 import { asianSubFontCss } from "../../layout/measure/AsianLayoutMetrics";
 import { enclosedInnerFontCss, enclosedInnerFontSize } from "../../layout/measure/EnclosedMetrics";
-import { fillColorOf, fontCss, glyphSizeOf } from "../../layout/measure/FontSpec";
+import { characterScaleOf, fillColorOf, fontCss, glyphSizeOf } from "../../layout/measure/FontSpec";
 import { paintShape } from "../graphic/ShapePainter";
 import type { MathView } from "../../model/math/MathExpr";
 import type { ParagraphBorder, ParagraphShading } from "../../model/style/ParagraphAttrs";
@@ -331,17 +331,29 @@ export class StoryPainter {
     if (revisionInk) draw.setFill(revisionInk);
     const baseline = boxTop + height * 0.85;
     const align = style?.vertAlign;
+    const drawText = (text: string, x: number, y: number) => {
+      const scale = characterScaleOf(style);
+      if (scale === 1) {
+        draw.fillText(text, x, y);
+        return;
+      }
+      draw.save();
+      draw.translate(x, y);
+      draw.scale(scale, 1);
+      draw.fillText(text, 0, 0);
+      draw.restore();
+    };
     if (word.block?.footnoteId || word.block?.endnoteId || word.block?.commentRef) {
       const raised = { ...style, vertAlign: undefined, fontSizePx: Math.max(8, (style?.fontSizePx ?? 16) * 0.72) };
       draw.setFont(fontCss(raised, word.intChar));
-      draw.fillText(word.char, left, baseline - height * 0.28);
+      drawText(word.char, left, baseline - height * 0.28);
       return;
     }
     if (align === "superscript" || align === "subscript") {
       const shrunk = { ...style, vertAlign: undefined, fontSizePx: Math.max(8, (style?.fontSizePx ?? 16) * 0.65) };
       draw.setFont(fontCss(shrunk, word.intChar));
       const shift = align === "subscript" ? -height * 0.12 : height * 0.32;
-      draw.fillText(word.char, left, baseline - shift);
+      drawText(word.char, left, baseline - shift);
       return;
     }
     const field = word.block?.field;
@@ -354,7 +366,7 @@ export class StoryPainter {
         fields?.text.get(word.block) ??
         (field === "PAGE" || field === "NUMPAGES" || field === "SECTIONPAGES" ? fields?.values[field] : undefined) ??
         (field === "PAGE" && pageNumber != null ? String(pageNumber) : word.block.text);
-      draw.fillText(text, left, baseline);
+      drawText(text, left, baseline);
       return;
     }
     if (word.block?.enclosed) {
@@ -368,10 +380,10 @@ export class StoryPainter {
       draw.save();
       draw.translate(left + word.kernedWidth / 2, boxTop + height / 2);
       draw.rotate(-Math.PI / 2);
-      draw.fillText(glyph, -draw.measureText(glyph) / 2, glyphSizeOf(style) * 0.35);
+      drawText(glyph, -draw.measureText(glyph) * characterScaleOf(style) / 2, glyphSizeOf(style) * 0.35);
       draw.restore();
     } else {
-      draw.fillText(word.char, left, baseline);
+      drawText(word.char, left, baseline);
     }
     const ink = revisionInk ?? fillColorOf(style);
     if (revision === "ins" || (style?.underline && style.underline !== "none")) {

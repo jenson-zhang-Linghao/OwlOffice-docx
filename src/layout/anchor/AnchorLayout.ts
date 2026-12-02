@@ -9,6 +9,7 @@ import { LineMetrics } from "../line/LineMetrics";
 import { PlacedAnchor } from "../../model/inline/PlacedAnchor";
 import { drawingOutline, placeOutline, rectangleOutline } from "../../model/graphic/DrawingOutline";
 import { paginateTableRows } from "../page/TablePagination";
+import { cellInsets } from "../table/TableMetrics";
 import { FlowBox, WrapFlow } from "./WrapFlow";
 
 interface CharPoint {
@@ -174,11 +175,20 @@ export class AnchorLayout {
       }
       const width = table.columnWidths.reduce((sum, column) => sum + column, 0);
       const height = table.rowHeights.reduce((sum, row) => sum + row, 0);
-      const host = this.hostLine(paragraph);
+      const anchor = table.anchorSet;
+      const next = paragraph.getNextParagraph();
+      const host = (anchor?.topFrom === "text" && next && !next.isTable ? next.lines[0] : undefined)
+        ?? this.hostLine(paragraph);
       const { pageH, pageStart } = this.pageMetrics(host, constraints);
       const pageIndex = Number.isFinite(pageH) ? Math.max(0, Math.floor(pageStart / pageH)) : 0;
-      const positioned = { width, height, anchorSet: table.anchorSet };
-      const x = this.resolveX(positioned, paragraph, constraints, null, pageIndex);
+      const positioned = { width, height, anchorSet: anchor };
+      const leading = table.rows[0]?.cells[0];
+      // A Word table's absolute X refers to the text inset inside its leading cell.
+      const inset = !anchor?.leftAlign && anchor?.left !== undefined && leading ? cellInsets(table, leading).left : 0;
+      const left = constraints.leftMargin ?? 0;
+      const paperWidth = constraints.pageWidth ?? constraints.contentWidth + 2 * left;
+      const x = Math.max(-left, Math.min(paperWidth - left - width,
+        this.resolveX(positioned, paragraph, constraints, null, pageIndex) - inset));
       const y = this.resolveY(positioned, host?.top ?? 0, pageStart, pageH, constraints.contentHeight, null, constraints);
       placed.push({ paragraph, x, y, width, pageIndex, lines: this.tableLines(paragraph, x, y, height, pageH, pageIndex) });
     });

@@ -77,6 +77,7 @@ export class TableRow {
   heightRule?: "auto" | "atLeast" | "exact";
   height = 0;
   header = false;
+  keepOnPage = false;
 }
 
 export class TableColumn {

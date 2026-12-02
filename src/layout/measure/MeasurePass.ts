@@ -1,7 +1,7 @@
 import type { Document } from "../../model/document/Document";
 import type { Word } from "../../model/inline/Word";
 import { isEastAsiaWord } from "../classify/CharClass";
-import { fontSizeOf, glyphSizeOf } from "./FontSpec";
+import { characterScaleOf, fontSizeOf, glyphSizeOf } from "./FontSpec";
 import { measureAsianLayout } from "./AsianLayoutMetrics";
 import { measureEnclosed } from "./EnclosedMetrics";
 import { layoutMath } from "../../model/math/MathLayout";
@@ -67,9 +67,16 @@ export class MeasurePass {
       word.kernedWidth = metrics.width;
       return;
     }
+    const eastAsian = isEastAsiaWord(word.char, word.intChar);
+    const scale = characterScaleOf(style);
     word.width = measurer.measure(word.char, style, word.intChar);
-    if (isEastAsiaWord(word.char, word.intChar)) {
+    if (eastAsian) {
       word.width = Math.max(word.width, glyph);
+    }
+    word.width *= scale;
+    // Match Word's displayed advance for scaled full-width characters at 96 DPI.
+    if (eastAsian && scale !== 1) {
+      word.width = Math.max(1, Math.round(word.width));
     }
     word.height = glyph;
     word.spacingAfter = 0;

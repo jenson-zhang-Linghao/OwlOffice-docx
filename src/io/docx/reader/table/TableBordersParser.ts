@@ -21,7 +21,8 @@ export class TableBordersParser {
     const borders: TableBorders = {};
     let any = false;
     for (const [name, side] of SIDES) {
-      const border = this.read(first(root, name));
+      const logical = side === "left" ? first(root, "w:start") : side === "right" ? first(root, "w:end") : null;
+      const border = this.read(logical ?? first(root, name));
       if (border) {
         borders[side] = border;
         any = true;

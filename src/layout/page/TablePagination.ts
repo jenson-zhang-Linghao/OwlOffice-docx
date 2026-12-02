@@ -61,6 +61,20 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
       const safe = safeBreak(bands, ideal);
       if (safe > source + EPS) {
         end = safe;
+        let cutRow = Math.max(row, next - 1);
+        while (cutRow > row && offsets[cutRow] >= end - EPS) {
+          cutRow -= 1;
+        }
+        if (table.rows[cutRow]?.keepOnPage && offsets[cutRow] >= source - EPS && heights[cutRow] <= page - header + EPS
+          && end < offsets[cutRow + 1] - EPS) {
+          const beforeRow = safeBreak(bands, offsets[cutRow]);
+          if (beforeRow > source + EPS) {
+            end = beforeRow;
+          } else if (!atTop) {
+            y += room;
+            continue;
+          }
+        }
       } else if (!atTop) {
         y += room;
         continue;

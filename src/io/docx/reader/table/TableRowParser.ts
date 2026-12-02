@@ -21,6 +21,11 @@ export class TableRowParser {
       const val = attr(header, "w:val");
       row.header = val !== "0" && val !== "false" && val !== "off";
     }
+    const cantSplit = first(trPr, "w:cantSplit");
+    if (cantSplit) {
+      const value = attr(cantSplit, "w:val");
+      row.keepOnPage = value !== "0" && value !== "false" && value !== "off";
+    }
     let colIndex = 0;
     for (const tc of children(trNode, "w:tc")) {
       const cell = this.cells.parse(tc, ctx, rowIndex, colIndex);

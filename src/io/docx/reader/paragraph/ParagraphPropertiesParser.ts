@@ -170,6 +170,12 @@ function readDirect(pPr: Element | null): { props: ParagraphAttrs; hasInd: boole
     copyIfPresent(props, "after", attr(spacing, "w:after"));
     copyIfPresent(props, "beforeAutospacing", attr(spacing, "w:beforeAutospacing"));
     copyIfPresent(props, "afterAutospacing", attr(spacing, "w:afterAutospacing"));
+    for (const side of ["before", "after"] as const) {
+      if (props[side] != null || props[`${side}Lines`] != null) {
+        if (props[side] != null && props[`${side}Lines`] == null) props[`${side}Lines`] = undefined;
+        if (props[`${side}Autospacing`] == null) props[`${side}Autospacing`] = undefined;
+      }
+    }
   }
   assignOnOff(props, "contextualSpacing", first(pPr, "w:contextualSpacing"));
   assignOnOff(props, "snapToGrid", first(pPr, "w:snapToGrid"));

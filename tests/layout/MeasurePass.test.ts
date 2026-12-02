@@ -5,6 +5,17 @@ import { MeasurePass } from "../../src/layout/measure/MeasurePass";
 import type { ITextMeasurer } from "../../src/layout/measure/ITextMeasurer";
 
 describe("MeasurePass", () => {
+  it("字符缩放影响东亚字宽而保留原始字高", () => {
+    const word = new Word();
+    word.char = "汉";
+    word.intChar = 0x6c49;
+    word.block = new Block();
+    word.block.style = { fontSizePx: 104 / 3, characterScale: 91 };
+    new MeasurePass().measureWord(word, { measure: () => 34 });
+    expect(word.kernedWidth).toBe(32);
+    expect(word.height).toBeCloseTo(104 / 3);
+  });
+
   it("东亚字符宽度不低于字号，避免 canvas 测得过窄", () => {
     const measurer: ITextMeasurer = {
       measure: () => 10,

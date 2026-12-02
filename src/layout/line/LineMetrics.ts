@@ -14,6 +14,10 @@ const EAST_ASIAN_LEADING = 83 / 64;
 const DENG_XIAN_LINE_HEIGHT_RATIO = (1659 + 475) / 2048 * EAST_ASIAN_LEADING;
 const BAOLI_LINE_HEIGHT_RATIO = (1060 + 340) / 1000 * EAST_ASIAN_LEADING;
 const FONT_LINE_HEIGHT_RATIOS = new Map([
+  ["simsun", EAST_ASIAN_LEADING],
+  ["nsimsun", EAST_ASIAN_LEADING],
+  ["宋体", EAST_ASIAN_LEADING],
+  ["新宋体", EAST_ASIAN_LEADING],
   ["dengxian", DENG_XIAN_LINE_HEIGHT_RATIO],
   ["等线", DENG_XIAN_LINE_HEIGHT_RATIO],
   ["baoli sc", BAOLI_LINE_HEIGHT_RATIO],
@@ -199,8 +203,8 @@ export class LineMetrics {
     }
     const lines = side === "before" ? attrs.beforeLines : attrs.afterLines;
     const lineCount = parseNumber(lines);
-    if (lineCount != null && lineCount > 0) {
-      return (lineCount / 100) * this.lineUnitPx();
+    if (lineCount != null) {
+      return (Math.max(0, lineCount) / 100) * this.lineUnitPx();
     }
     const twipish = side === "before" ? attrs.before : attrs.after;
     const abs = parseNumber(twipish);

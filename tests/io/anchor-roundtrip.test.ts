@@ -59,16 +59,24 @@ describe("锚定与环绕 DOCX 回写", () => {
   it("浮动表格保存后仍保留锚点基准、对齐、文字间距和单元格内容", async () => {
     const document = read(`<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" w:vertAnchor="page"
       w:tblpXSpec="center" w:tblpY="600" w:leftFromText="180" w:bottomFromText="45"/>
-      <w:tblOverlap w:val="never"/></w:tblPr><w:tblGrid><w:gridCol w:w="1200"/></w:tblGrid>
-      <w:tr><w:tc><w:p><w:r><w:t>表身</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`);
+      <w:tblOverlap w:val="never"/><w:tblBorders><w:start w:val="single" w:sz="4" w:color="C00000"/></w:tblBorders>
+      </w:tblPr><w:tblGrid><w:gridCol w:w="1200"/></w:tblGrid>
+      <w:tr><w:trPr><w:cantSplit/></w:trPr>
+      <w:tc><w:p><w:r><w:t>表身</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`);
     const original = document.paragraphs.head!.data.table!;
     expect(original.anchorSet).toMatchObject({
-      leftFrom: "margin", leftAlign: "center", topFrom: "page", top: 40, distLeft: 12, distBottom: 3, allowOverlap: false,
+      leftFrom: "margin", leftAlign: "center", topFrom: "page", distLeft: 12, distBottom: 3, allowOverlap: false,
     });
-    const reopened = await reader.read(await new DocxWriter().write(document));
+    expect(original.anchorSet?.top).toBeCloseTo(599 / 15);
+    expect(original.cellMargin).toEqual({ left: 7.2, right: 7.2, top: 0, bottom: 0 });
+    const saved = await DocxPackage.open(await new DocxWriter().write(document));
+    expect(saved.xml("word/document.xml")).toContain('w:tblpY="600"');
+    const reopened = reader.readPackage(saved);
     const paragraph = reopened.paragraphs.head!.data;
     expect(paragraph.hasAnchor).toBe(true);
     expect(paragraph.table?.anchorSet).toEqual(original.anchorSet);
+    expect(paragraph.table?.borders?.left?.color).toBe("#C00000");
+    expect(paragraph.table?.rows[0].keepOnPage).toBe(true);
     expect(paragraph.table?.rows[0].cells[0].document.paragraphText()).toEqual(["表身"]);
   });
 });

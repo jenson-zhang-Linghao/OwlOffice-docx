@@ -35,13 +35,14 @@ export class TableSerializer {
       return "";
     }
     const set = table.anchorSet;
+    const position = (value: number | undefined) => value == null ? undefined : pxToTwip(value) + (value >= 0 ? 1 : 0);
     const attrs: [string, string | number | undefined][] = [
       ["horzAnchor", set?.leftFrom === "column" || set?.leftFrom === "paragraph" ? "text" : set?.leftFrom ?? "text"],
       ["vertAnchor", set?.topFrom === "paragraph" || set?.topFrom === "line" ? "text" : set?.topFrom ?? "margin"],
       ["tblpXSpec", set?.leftAlign],
       ["tblpYSpec", set?.topAlign],
-      ["tblpX", set?.leftAlign ? undefined : pxToTwip(set?.left ?? 0)],
-      ["tblpY", set?.topAlign ? undefined : pxToTwip(set?.top ?? 0)],
+      ["tblpX", set?.leftAlign ? undefined : position(set?.left)],
+      ["tblpY", set?.topAlign ? undefined : position(set?.top)],
       ["leftFromText", set?.distLeft === undefined ? undefined : pxToTwip(set.distLeft)],
       ["rightFromText", set?.distRight === undefined ? undefined : pxToTwip(set.distRight)],
       ["topFromText", set?.distTop === undefined ? undefined : pxToTwip(set.distTop)],
@@ -171,12 +172,11 @@ export class TableSerializer {
       return "";
     }
     const parts: string[] = [];
-    if (row.header) {
-      parts.push("<w:tblHeader/>");
-    }
+    if (row.keepOnPage) parts.push("<w:cantSplit/>");
     if ((row.heightRule === "atLeast" || row.heightRule === "exact") && row.height > 0) {
       parts.push(`<w:trHeight w:val="${pxToTwip(row.height)}" w:hRule="${row.heightRule}"/>`);
     }
+    if (row.header) parts.push("<w:tblHeader/>");
     return parts.length ? `<w:trPr>${parts.join("")}</w:trPr>` : "";
   }
 

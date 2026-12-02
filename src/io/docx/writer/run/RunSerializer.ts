@@ -89,6 +89,9 @@ export class RunSerializer {
     if (color) {
       parts.push(`<w:color w:val="${color}"/>`);
     }
+    if (style.characterScale != null) {
+      parts.push(`<w:w w:val="${Math.round(style.characterScale)}"/>`);
+    }
     const half = this.halfPoint(style);
     if (half != null) {
       parts.push(`<w:sz w:val="${half}"/>`);

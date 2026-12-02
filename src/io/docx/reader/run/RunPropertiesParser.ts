@@ -10,11 +10,17 @@ export class RunPropertiesParser {
     const style: RunStyle = {};
     const fonts = first(rPr, "w:rFonts");
     if (fonts) {
-      style.wHint = attr(fonts, "w:hint");
-      style.wAscii = attr(fonts, "w:ascii");
-      style.wEastAsia = attr(fonts, "w:eastAsia");
-      style.wCs = attr(fonts, "w:cs");
-      style.wHAnsi = attr(fonts, "w:hAnsi");
+      for (const [key, name] of [
+        ["wHint", "w:hint"], ["wAscii", "w:ascii"], ["wEastAsia", "w:eastAsia"],
+        ["wCs", "w:cs"], ["wHAnsi", "w:hAnsi"],
+      ] as const) {
+        const value = attr(fonts, name);
+        if (value) style[key] = value;
+      }
+    }
+    const scale = parseNumber(attr(first(rPr, "w:w"), "w:val"));
+    if (scale != null && scale >= 1 && scale <= 600) {
+      style.characterScale = scale;
     }
 
     const color = attr(first(rPr, "w:color"), "w:val");

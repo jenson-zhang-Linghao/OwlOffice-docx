@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
+import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
 import { paragraphPropertiesXml } from "../../src/io/docx/writer/paragraph/ParagraphPropertiesWriter";
 import type { ParagraphAttrs } from "../../src/model/style/ParagraphAttrs";
 
@@ -56,6 +57,27 @@ const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </w:document>`;
 
 describe("段落属性", () => {
+  it("封面段落覆盖继承的行数间距并保留宋体和字符缩放", async () => {
+    const pack = DocxPackage.fromParts({ texts: {
+      "word/styles.xml": styles.replace('w:after="160"', 'w:after="160" w:afterLines="50" w:beforeLines="50"'),
+      "word/document.xml": documentXml.replace(
+        "<w:p><w:r><w:t>正文</w:t></w:r></w:p>",
+        '<w:p><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr>'
+          + '<w:r><w:rPr><w:rFonts w:hint="eastAsia"/><w:w w:val="91"/></w:rPr><w:t>标题</w:t></w:r></w:p>',
+      ),
+    } });
+    const reader = new DocxReader();
+    const document = reader.readPackage(pack);
+    const title = document.paragraphs.head!.data;
+    expect(title.attrs.beforeLines).toBeUndefined();
+    expect(title.attrs.afterLines).toBeUndefined();
+    expect(title.attrs.before).toBe("120");
+    expect(title.attrs.after).toBe("120");
+    expect(title.blocks[0].style).toMatchObject({ wEastAsia: "宋体", characterScale: 91 });
+    const reopened = await reader.read(await new DocxWriter().write(document));
+    expect(reopened.paragraphs.head?.data.blocks[0].style.characterScale).toBe(91);
+  });
+
   it("套用正文样式，并读入缩进、边框、底纹和分页开关", () => {
     const pack = DocxPackage.fromParts({
       texts: {

@@ -5,8 +5,8 @@ const GENERIC_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive",
 
 /** Word 中文名在 macOS 上并不存在，需落到系统里真正有的字体。 */
 const FONT_STACKS: Record<string, readonly string[]> = {
-  宋体: ["STSong", "Songti SC", "SimSun", "NSimSun", "宋体", "serif"],
-  新宋体: ["NSimSun", "SimSun", "STSong", "Songti SC", "新宋体", "serif"],
+  宋体: ["SimSun", "宋体", "Songti SC", "STSong", "serif"],
+  新宋体: ["NSimSun", "新宋体", "SimSun", "Songti SC", "STSong", "serif"],
   黑体: ["Heiti SC", "STHeiti", "SimHei", "黑体", "sans-serif"],
   楷体: ["Kaiti SC", "STKaiti", "KaiTi", "楷体", "serif"],
   仿宋: ["STFangsong", "FangSong", "仿宋", "serif"],
@@ -41,6 +41,10 @@ export function fontSizeOf(style: RunStyle | undefined): number {
   return style?.fontSizePx ?? DEFAULT_FONT_SIZE;
 }
 
+export function characterScaleOf(style: RunStyle | undefined): number {
+  return (style?.characterScale ?? 100) / 100;
+}
+
 /** 上下标画成大约 65% 的字号，行高仍按原字号。 */
 export function glyphSizeOf(style: RunStyle | undefined): number {
   const full = fontSizeOf(style);
@@ -62,7 +66,9 @@ export function quoteFontFamily(family: string): string {
 }
 
 export function cssFontStack(family: string): string {
-  const names = FONT_STACKS[family.trim()] ?? [family];
+  const name = family.trim();
+  const song = name.toLowerCase() === "simsun" ? "宋体" : name.toLowerCase() === "nsimsun" ? "新宋体" : name;
+  const names = FONT_STACKS[song] ?? [family];
   return names.map((name) => quoteFontFamily(name)).join(", ");
 }
 

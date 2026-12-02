@@ -175,6 +175,11 @@ describe("表格标题行跨页", () => {
       { from: 1, to: 3, clipTop: 41, height: 59, top: 100 },
     ]);
     expect(y).toBe(159);
+    table.rows[1].keepOnPage = true;
+    expect(paginateTableRows(table, 0, 100).slices).toMatchObject([
+      { from: 0, to: 1, clipTop: 0, height: 50, top: 0 },
+      { from: 1, to: 3, clipTop: 0, height: 100, top: 100 },
+    ]);
   });
 
   it("格子高度把浮动图算进去", () => {

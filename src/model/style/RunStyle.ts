@@ -3,6 +3,7 @@ export interface RunStyle {
   fontFamily?: string;
   fontSizePx?: number;
   fontSizeHalfPoint?: number;
+  characterScale?: number;
   color?: string;
   backgroundColor?: string;
   highlight?: string;
@@ -28,6 +29,12 @@ export function defaultFontFamily(kind: "ascii" | "hAnsi" | "eastAsia" | "cs"): 
 }
 
 export function resolveFontFamily(style: RunStyle, charCode: number): string {
+  if (style.fontFamily) {
+    return style.fontFamily;
+  }
+  if (charCode <= 127) {
+    return style.wAscii ?? defaultFontFamily("ascii");
+  }
   if (style.wHint) {
     const hinted =
       style.wHint === "eastAsia"
@@ -38,12 +45,6 @@ export function resolveFontFamily(style: RunStyle, charCode: number): string {
     if (hinted) {
       return hinted;
     }
-  }
-  if (style.fontFamily) {
-    return style.fontFamily;
-  }
-  if (charCode <= 127) {
-    return style.wAscii ?? defaultFontFamily("ascii");
   }
   if (charCode >= 160 && charCode <= 255) {
     return style.wHAnsi ?? defaultFontFamily("hAnsi");

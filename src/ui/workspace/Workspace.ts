@@ -3500,7 +3500,7 @@ export class Workspace {
   private applyPageSetup(document: Document): void {
     this.pageSetup.resetA4();
     this.pageSetup.adjustLineHeightInTable = document.adjustLineHeightInTable;
-    const section = document.lastSection();
+    const section = document.sections[0];
     if (!section) {
       return;
     }
@@ -3515,7 +3515,7 @@ export class Workspace {
       footerFromEdge: section.footerFromEdgePx ?? twipToPx(720),
       headerExtent: 0,
       footerExtent: 0,
-      linePitchPx: section.linePitchPx,
+      linePitchPx: section.docGridType === "lines" || section.docGridType === "linesAndChars" ? section.linePitchPx : undefined,
       adjustLineHeightInTable: document.adjustLineHeightInTable,
     });
   }
