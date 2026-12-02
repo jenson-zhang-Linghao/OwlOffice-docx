@@ -86,7 +86,20 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
       row += 1;
     }
     const partial = row < heights.length && end > offsets[row] + EPS;
-    const height = prefix + end - source;
+    const sliceBands = partial && !table.anchorType ? bands : undefined;
+    const complete = sliceBands && lastCompleteBand(sliceBands, end);
+    const previous = slices.at(-1);
+    const followsBodyRow = previous && from > headerCount && previous.to === from && previous.top >= y + room - page - EPS;
+    if (sliceBands && followsBodyRow && !atTop && row === from && clipTop <= EPS && (complete?.bottom ?? 0) <= source + EPS
+      && (sliceBands[bandBefore(sliceBands, end) + 1]?.top ?? Infinity) < offsets[row + 1] - EPS) {
+      // 这一页放不下一行内容。下一行从续页开始，已排完的行在原处收口。
+      y += room;
+      continue;
+    }
+    // 完整行保留行高，跨页行的底边收在本页最后一条可见内容处。
+    const visibleEnd = complete && complete.bottom > Math.max(offsets[row], source) + EPS
+      ? Math.min(end, complete.bottom) : end;
+    const height = prefix + visibleEnd - source;
     slices.push({ from, to: partial ? row + 1 : row, clipTop, height, headerRows: prefix ? headerCount : 0, top: y });
     source = partial ? end : offsets[row];
     y += partial || end < ideal - EPS ? room : height;
@@ -127,6 +140,13 @@ function collectBands(table: Table, offsets: number[], tableTop: number, visible
       const origin = cellContentOrigin(table, { x: 0, y, height, cell }, cellDocumentHeight(cell.document));
       const cellTop = Math.max(y, visible.top);
       const cellBottom = Math.min(y + height, visible.bottom);
+      for (const anchor of cell.document.anchors) {
+        if (anchor.drawing.hidden) continue;
+        const start = cell.textDirection ? y + cellInsets(table, cell).top + anchor.x : origin.y + anchor.y;
+        const top = Math.max(start, cellTop);
+        const bottom = Math.min(start + (cell.textDirection ? anchor.width : anchor.height), cellBottom);
+        if (bottom > top + EPS) found.push({ top, bottom });
+      }
       for (const paragraph of cell.document.paragraphs.toArray()) {
         for (const line of paragraph.lines) {
           if (cell.textDirection) {
@@ -158,7 +178,18 @@ function collectBands(table: Table, offsets: number[], tableTop: number, visible
   }
 }
 
+function lastCompleteBand(bands: Band[], limit: number): Band | undefined {
+  const index = bandBefore(bands, limit);
+  const band = bands[index];
+  return band && band.bottom <= limit + EPS ? band : bands[index - 1];
+}
+
 function safeBreak(bands: Band[], limit: number): number {
+  const band = bands[bandBefore(bands, limit)];
+  return band && band.bottom > limit + EPS ? band.top : limit;
+}
+
+function bandBefore(bands: Band[], limit: number): number {
   let lower = 0;
   let upper = bands.length;
   while (lower < upper) {
@@ -169,6 +200,5 @@ function safeBreak(bands: Band[], limit: number): number {
       upper = middle;
     }
   }
-  const band = bands[lower - 1];
-  return band && band.bottom > limit + EPS ? band.top : limit;
+  return lower - 1;
 }

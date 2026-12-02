@@ -182,6 +182,61 @@ describe("表格标题行跨页", () => {
     ]);
   });
 
+  it("超高行的续页底边收在可见内容，排完后保留完整行高", () => {
+    const table = grid([100]);
+    table.rowHeights = [270, 60];
+    table.rows[0].keepOnPage = true;
+    const next = new TableRow();
+    next.keepOnPage = true;
+    table.rows.push(next);
+    const cell = table.rows[0].cells[0];
+    cell.margin = { top: 0, bottom: 0, left: 0, right: 0 };
+    cell.document.paragraphs.head!.data.lines = [12, 60, 112, 150, 212, 235].map(top => {
+      const line = new Line();
+      line.top = top;
+      line.height = 20;
+      line.maxCharHeight = 20;
+      return line;
+    });
+
+    const { slices } = paginateTableRows(table, 0, 100);
+    expect(slices.map(({ from, to, clipTop, height, top }) => [from, to, clipTop, height, top])).toEqual([
+      [0, 1, 0, 80, 0],
+      [0, 1, 100, 70, 100],
+      [0, 1, 200, 70, 200],
+      [1, 2, 0, 60, 300],
+    ]);
+
+    const picture = new PlacedAnchor(new Drawing(), cell.document.paragraphs.head!.data);
+    picture.y = 88;
+    picture.height = 8;
+    cell.document.anchors = [picture];
+    expect(paginateTableRows(table, 0, 100).slices[0].height).toBe(96);
+  });
+
+  it("下一行的文字都排不下时页尾停在上一整行", () => {
+    const table = grid([100]);
+    table.rowHeights = [80, 210];
+    const tall = grid([100]).rows[0];
+    const cell = tall.cells[0];
+    cell.rowIndex = 1;
+    cell.margin = { top: 0, bottom: 0, left: 0, right: 0 };
+    cell.document.paragraphs.head!.data.lines = [36, 84, 132, 180].map(top => {
+      const line = new Line();
+      line.top = top;
+      line.height = 20;
+      line.maxCharHeight = 20;
+      return line;
+    });
+    table.rows.push(tall);
+
+    const { slices } = paginateTableRows(table, 0, 100);
+    expect(slices.slice(0, 2).map(({ from, to, clipTop, height, top }) => [from, to, clipTop, height, top])).toEqual([
+      [0, 1, 0, 80, 0],
+      [1, 2, 0, 56, 100],
+    ]);
+  });
+
   it("格子高度把浮动图算进去", () => {
     const document = new Document();
     const paragraph = new Paragraph(1);
