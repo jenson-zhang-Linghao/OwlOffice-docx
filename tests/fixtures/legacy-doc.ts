@@ -43,13 +43,13 @@ export function legacyDocFixture(): ArrayBuffer {
     u32(at + 120, size);
     return at;
   }
-  const root = entry(0, "Root Entry", 5, 3, 64);
+  const root = entry(0, "Root Entry", 5, 3, 512);
   const main = entry(1, "WordDocument", 2, 4, 4096);
-  entry(2, "0Table", 2, 0, 45);
+  entry(2, "0Table", 2, 0, 464);
   u32(root + 76, 1);
   u32(main + 68, 2);
   bytes.fill(0xff, sector(2), sector(2) + sectorSize);
-  u32(sector(2), end);
+  for (let id = 0; id < 8; id++) u32(sector(2) + id * 4, id === 7 ? end : id + 1);
 
   const word = sector(4);
   const ansi = "Hi\t";
@@ -64,6 +64,8 @@ export function legacyDocFixture(): ArrayBuffer {
   const pairs = word + 154;
   u32(pairs + 12 * 8, 33);
   u32(pairs + 12 * 8 + 4, 12);
+  u32(pairs + 31 * 8, 64);
+  u32(pairs + 31 * 8 + 4, 400);
   u32(pairs + 33 * 8 + 4, 33);
   wide(word + 920, unicode);
   bytes.set(new TextEncoder().encode(ansi), word + 950);
@@ -78,14 +80,17 @@ export function legacyDocFixture(): ArrayBuffer {
   u32(table + 33, 920);
   u32(table + 37, 953);
   u32(table + 41, 2);
+  u16(table + 64 + 90, 2);
 
   const chpx = word + 1024;
   u32(chpx, 920);
   u32(chpx + 4, 953);
   file.setUint8(chpx + 8, 250);
-  file.setUint8(chpx + 500, 3);
+  file.setUint8(chpx + 500, 6);
   u16(chpx + 501, 0x0835);
   file.setUint8(chpx + 503, 1);
+  u16(chpx + 504, 0x286f);
+  file.setUint8(chpx + 506, 1);
   file.setUint8(chpx + 511, 1);
   return data;
 }

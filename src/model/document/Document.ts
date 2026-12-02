@@ -16,6 +16,8 @@ export interface DocProps {
   modified?: Date;
 }
 
+export type CharacterSpacingControl = "doNotCompress" | "compressPunctuation" | "compressPunctuationAndJapaneseKana";
+
 export class Document {
   kind: DocumentKind = "body";
   partName?: string;
@@ -30,6 +32,7 @@ export class Document {
   trackRevisions = false;
   /** settings.xml 的 w:defaultTabStop，单位 twip。缺省按 Word 的 720。 */
   defaultTabStopTwip?: number;
+  characterSpacingControl?: CharacterSpacingControl;
   props: DocProps = {};
   fileName?: string;
   comments: DocComment[] = [];

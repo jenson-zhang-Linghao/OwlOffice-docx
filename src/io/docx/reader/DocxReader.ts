@@ -45,6 +45,7 @@ export class DocxReader {
     document.evenAndOddHeaders = settings.evenAndOddHeaders;
     document.trackRevisions = settings.trackRevisions;
     document.defaultTabStopTwip = settings.defaultTabStopTwip;
+    document.characterSpacingControl = settings.characterSpacingControl;
     document.props = new CorePropsParser().parse(pack.xml("docProps/core.xml"));
     const citations = readCitationParts(pack);
     document.citationStyle = citations.style;

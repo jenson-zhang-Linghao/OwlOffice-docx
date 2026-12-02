@@ -1,3 +1,5 @@
+import type { CharacterSpacingControl } from "../../model/document/Document";
+
 export interface PageSetupInit {
   width?: number;
   height?: number;
@@ -18,6 +20,7 @@ export interface PageSetupInit {
   pageGap?: number;
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
+  characterSpacingControl?: CharacterSpacingControl;
 }
 
 /** 页面几何，单位 CSS 像素。默认 A4 @ 96dpi。 */
@@ -35,6 +38,7 @@ export class PageSetup {
   pageGap: number;
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
+  characterSpacingControl?: CharacterSpacingControl;
 
   constructor(init: PageSetupInit = {}) {
     this.width = init.width ?? Math.round(8.27 * 96);
@@ -50,6 +54,7 @@ export class PageSetup {
     this.pageGap = init.pageGap ?? 24;
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
+    this.characterSpacingControl = init.characterSpacingControl;
   }
 
   resetA4(): void {
@@ -106,6 +111,7 @@ export class PageSetup {
     }
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
+    this.characterSpacingControl = init.characterSpacingControl;
   }
 
   static a4(): PageSetup {

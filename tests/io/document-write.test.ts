@@ -39,6 +39,29 @@ function styledDoc(): Document {
 }
 
 describe("DocxWriter", () => {
+  it.each(["doNotCompress", "compressPunctuation", "compressPunctuationAndJapaneseKana"] as const)(
+    "保留 %s 与混排字体提示",
+    async (spacing) => {
+      const pack = DocxPackage.fromParts({ texts: {
+        "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Calibri" w:eastAsia="宋体" w:hint="eastAsia"/></w:rPr><w:t>汉“Café”</w:t></w:r></w:p></w:body></w:document>',
+        "word/settings.xml": `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:characterSpacingControl w:val="${spacing}"/></w:settings>`,
+      } });
+      const reader = new DocxReader();
+      const document = reader.readPackage(pack);
+      const reopened = await reader.read(await new DocxWriter().write(document));
+      for (const model of [document, reopened]) {
+        expect(model.characterSpacingControl).toBe(spacing);
+        const style = model.paragraphs.head!.data.blocks[0].style;
+        expect(style.wHint).toBe("eastAsia");
+        expect(resolveFontFamily(style, "汉".codePointAt(0)!)).toBe("宋体");
+        expect(resolveFontFamily(style, "“".codePointAt(0)!)).toBe("宋体");
+        expect(resolveFontFamily(style, "C".codePointAt(0)!)).toBe("Arial");
+        expect(resolveFontFamily(style, "é".codePointAt(0)!)).toBe("Calibri");
+        expect(model.paragraphText()).toEqual(["汉“Café”"]);
+      }
+    },
+  );
+
   it("无样式的文档采用默认正文，导出并读回等线和段距", async () => {
     const pack = DocxPackage.fromParts({ texts: {
       "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Abc 中文</w:t></w:r></w:p></w:body></w:document>',

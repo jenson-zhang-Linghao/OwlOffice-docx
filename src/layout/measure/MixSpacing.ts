@@ -75,7 +75,7 @@ export function trimLineEndGap(line: Line): void {
 }
 
 function kindOf(word: Word): "ea" | "latin" | "number" | "other" {
-  if (isEastAsiaWord(word.char, word.intChar)) {
+  if (isEastAsiaWord(word.char, word.intChar) && !/\p{P}/u.test(word.char)) {
     return "ea";
   }
   if (isLatinLetter(word.char, word.intChar)) {

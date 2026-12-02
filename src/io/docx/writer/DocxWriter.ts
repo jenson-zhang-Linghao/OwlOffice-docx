@@ -49,7 +49,8 @@ export class DocxWriter {
     const numberingId = numbering.length ? nextId(relSeq) : undefined;
     const customTab = document.defaultTabStopTwip != null && document.defaultTabStopTwip !== 720;
     const settingsId =
-      document.evenAndOddHeaders || document.adjustLineHeightInTable || document.trackRevisions || customTab
+      document.evenAndOddHeaders || document.adjustLineHeightInTable || document.trackRevisions || customTab ||
+        document.characterSpacingControl !== undefined
         ? nextId(relSeq) : undefined;
     const commentsId = document.comments.length ? nextId(relSeq) : undefined;
     const footnotesId = document.footnotes.length ? nextId(relSeq) : undefined;
@@ -381,7 +382,7 @@ export class DocxWriter {
   }
 
   private settingsXml(document: Document): string {
-    const { evenAndOddHeaders, adjustLineHeightInTable, trackRevisions, defaultTabStopTwip } = document;
+    const { evenAndOddHeaders, adjustLineHeightInTable, trackRevisions, defaultTabStopTwip, characterSpacingControl } = document;
     const tab =
       defaultTabStopTwip != null && defaultTabStopTwip !== 720
         ? `<w:defaultTabStop w:val="${Math.round(defaultTabStopTwip)}"/>`
@@ -390,6 +391,7 @@ export class DocxWriter {
       trackRevisions ? "<w:trackRevisions/>" : "",
       tab,
       evenAndOddHeaders ? "<w:evenAndOddHeaders/>" : "",
+      characterSpacingControl ? `<w:characterSpacingControl w:val="${characterSpacingControl}"/>` : "",
       adjustLineHeightInTable ? "<w:adjustLineHeightInTable/>" : "",
     ].join("");
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}">${flags}</w:settings>`;

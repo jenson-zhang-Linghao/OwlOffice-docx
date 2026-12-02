@@ -60,6 +60,22 @@ function glyph(char: string, width: number): Word {
 }
 
 describe("中西文间距", () => {
+  it("括号紧贴西文，编辑重排时延续文档的压缩设置", () => {
+    const document = doc("测试（VLLM）");
+    document.characterSpacingControl = "compressPunctuation";
+    const layout = new StoryLayout();
+    const constraints = { contentWidth: 200, contentHeight: 800, measurer: new FallbackMeasurer(), paginate: false };
+    const lines = layout.layout(document, constraints);
+    const paragraph = document.paragraphs.head!.data;
+    paragraph.blocks[0].text = "再试（VLLM）";
+    new WordStreamBuilder().buildStoryOnly(document);
+    const updated = layout.reflow(document, constraints, [paragraph], lines, document.words.head!);
+    expect(lineText(updated[0])).toBe("再试（VLLM）");
+    const brackets = document.words.toArray().filter((word) => word.char === "（" || word.char === "）");
+    expect(brackets.map((word) => word.kernedWidth)).toEqual([7, 7]);
+    expect(document.words.toArray().every((word) => word.spacingAfter === 0)).toBe(true);
+  });
+
   it("汉字和英文之间留四分之一个汉字，两边一样宽", () => {
     const eastThenWest = layout(doc("中A"), 200);
     const first = eastThenWest[0].startNode!.data;

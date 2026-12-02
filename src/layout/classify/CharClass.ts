@@ -14,6 +14,7 @@ const CLOSE_PUN = new Set([
   "。",
   "、",
   "；",
+  "．", "：", "？", "！", "］", "｝", "〉", "〕", "〗", "〙", "〛",
   ",",
   ".",
   "!",
@@ -34,7 +35,10 @@ const CLOSE_PUN = new Set([
   "'",
   '"',
 ]);
-const OPEN_PUN = new Set(["（", "【", "「", "『", "《", "(", "[", "{", "“", "‘", "'", '"']);
+const OPEN_PUN = new Set([
+  "（", "【", "「", "『", "《", "［", "｛", "〈", "〔", "〖", "〘", "〚",
+  "(", "[", "{", "“", "‘", "'", '"',
+]);
 
 export function classifyChar(char: string, code = char.codePointAt(0) ?? 0): CharCategory {
   if (char === "\n" || char === "\r") {

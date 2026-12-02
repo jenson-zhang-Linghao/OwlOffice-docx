@@ -155,6 +155,7 @@ export class DocStyles {
           break;
         }
         case 0x2a48: style.vertAlign = (["baseline", "superscript", "subscript"] as const)[operand.getUint8(0)]; break;
+        case 0x286f: style.wHint = (["default", "eastAsia", "cs"] as const)[operand.getUint8(0)] ?? style.wHint; break;
         case 0x4a4f: style.wAscii = this.fonts[operand.getUint16(0, true)] ?? style.wAscii; break;
         case 0x4a50: style.wEastAsia = this.fonts[operand.getUint16(0, true)] ?? style.wEastAsia; break;
         case 0x4a51: style.wHAnsi = this.fonts[operand.getUint16(0, true)] ?? style.wHAnsi; break;

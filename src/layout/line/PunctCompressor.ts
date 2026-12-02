@@ -36,7 +36,7 @@ export class PunctCompressor {
 
   private apply(line: Line, ratio: number): void {
     this.eachFullPun(line, (word) => {
-      word.kernedWidth = fontSizeOf(word.getStyle()) * ratio + word.spacingAfter;
+      word.kernedWidth = Math.min(word.kernedWidth, fontSizeOf(word.getStyle()) * ratio + word.spacingAfter);
     });
     line.width = this.sumWidth(line);
     line.fullPunCount += 1;
@@ -49,7 +49,7 @@ export class PunctCompressor {
         break;
       }
       const word = node.data;
-      if (word.kind === "text" && isFullPunChar(word.char)) {
+      if (word.kind === "text" && word.allowLinePunctuationCompression && isFullPunChar(word.char)) {
         visit(word);
       }
       node = node.next;

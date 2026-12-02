@@ -10,6 +10,7 @@ const FONT_STACKS: Record<string, readonly string[]> = {
   黑体: ["Heiti SC", "STHeiti", "SimHei", "黑体", "sans-serif"],
   楷体: ["Kaiti SC", "STKaiti", "KaiTi", "楷体", "serif"],
   仿宋: ["STFangsong", "FangSong", "仿宋", "serif"],
+  仿宋_GB2312: ["仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "serif"],
   微软雅黑: ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "微软雅黑", "sans-serif"],
   等线: ["DengXian", "PingFang SC", "Source Han Sans SC", "Noto Sans SC", "等线", "sans-serif"],
   "等线 Light": ["DengXian Light", "PingFang SC", "等线 Light", "sans-serif"],

@@ -66,6 +66,11 @@ class DocImportSession {
       document.evenAndOddHeaders = (settings.getUint8(0) & 1) !== 0;
       document.defaultTabStopTwip = settings.getUint16(10, true) || undefined;
     }
+    if (settings.byteLength >= 92) {
+      // Dop97 的 DopTypography.iJustification 占第 1、2 位。
+      const spacing = (settings.getUint16(90, true) >> 1) & 3;
+      document.characterSpacingControl = (["doNotCompress", "compressPunctuation", "compressPunctuationAndJapaneseKana"] as const)[spacing];
+    }
     readHeadersAndFooters(this.binary, document, (start, end, kind) => this.story(start, end, kind));
     assignSections(document);
     HeaderFooterResolver.inherit(document);

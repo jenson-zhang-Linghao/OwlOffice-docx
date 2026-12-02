@@ -354,7 +354,7 @@ export class StoryPainter {
       const shrunk = { ...style, vertAlign: undefined, fontSizePx: Math.max(8, (style?.fontSizePx ?? 16) * 0.65) };
       draw.setFont(fontCss(shrunk, word.intChar));
       const shift = align === "subscript" ? -height * 0.12 : height * 0.32;
-      drawText(word.char, left, baseline - shift);
+      drawText(word.char, left + word.inkOffsetX, baseline - shift);
       return;
     }
     const field = word.block?.field;
@@ -384,7 +384,7 @@ export class StoryPainter {
       drawText(glyph, -draw.measureText(glyph) * characterScaleOf(style) / 2, glyphSizeOf(style) * 0.35);
       draw.restore();
     } else {
-      drawText(word.char, left, baseline);
+      drawText(word.char, left + word.inkOffsetX, baseline);
     }
     const ink = revisionInk ?? fillColorOf(style);
     if (revision === "ins" || (style?.underline && style.underline !== "none")) {

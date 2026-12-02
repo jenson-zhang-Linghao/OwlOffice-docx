@@ -62,13 +62,15 @@ export class RunSerializer {
       parts.push(`<w:rStyle w:val="${escapeXml(style.characterStyleId)}"/>`);
     }
     const family = style.fontFamily || style.wEastAsia || style.wAscii || style.wHAnsi;
+    const hint = style.wHint ? ` w:hint="${escapeXml(style.wHint)}"` : "";
     if (family) {
       const ascii = escapeXml(style.wAscii || family);
       const east = escapeXml(style.wEastAsia || family);
       const hAnsi = escapeXml(style.wHAnsi || family);
       const cs = escapeXml(style.wCs || family);
-      const hint = style.wHint ? ` w:hint="${escapeXml(style.wHint)}"` : "";
       parts.push(`<w:rFonts w:ascii="${ascii}" w:hAnsi="${hAnsi}" w:eastAsia="${east}" w:cs="${cs}"${hint}/>`);
+    } else if (hint) {
+      parts.push(`<w:rFonts${hint}/>`);
     }
     if (style.bold != null) {
       parts.push(style.bold ? "<w:b/>" : '<w:b w:val="0"/>');

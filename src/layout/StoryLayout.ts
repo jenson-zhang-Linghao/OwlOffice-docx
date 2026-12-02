@@ -17,7 +17,7 @@ import { TokenBuilder } from "./token/TokenBuilder";
 import { assignTocPages } from "../model/toc/Toc";
 import { AnchorLayout } from "./anchor/AnchorLayout";
 
-type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "linePitchPx" | "paginate">;
+type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "linePitchPx" | "paginate" | "characterSpacingControl">;
 
 export class StoryLayout {
   // 首次打开和文本编辑由不同的排版实例处理，复用条件跟随已经发布的行数组。
@@ -30,9 +30,12 @@ export class StoryLayout {
   private readonly anchors = new AnchorLayout();
 
   layout(document: Document, constraints: LayoutConstraints): Line[] {
+    if (document.characterSpacingControl !== undefined && document.characterSpacingControl !== constraints.characterSpacingControl) {
+      constraints = { ...constraints, characterSpacingControl: document.characterSpacingControl };
+    }
     this.breaker.setGridPitch(constraints.linePitchPx);
     this.breaker.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? 720));
-    this.measure.run(document, constraints.measurer);
+    this.measure.run(document, constraints.measurer, constraints.characterSpacingControl);
     this.mix.apply(document);
     const tokens = this.tokens.build(document.words.head);
     const tables = this.tableLayouter(constraints);
@@ -52,6 +55,9 @@ export class StoryLayout {
     previous?: Line[],
     textAnchor?: LinkedNode<Word>,
   ): Line[] {
+    if (document.characterSpacingControl !== undefined && document.characterSpacingControl !== constraints.characterSpacingControl) {
+      constraints = { ...constraints, characterSpacingControl: document.characterSpacingControl };
+    }
     this.breaker.setGridPitch(constraints.linePitchPx);
     this.breaker.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? 720));
     const unique = [...new Set(dirty)];
@@ -60,6 +66,7 @@ export class StoryLayout {
     const geometry = previous && StoryLayout.unwrappedLayouts.get(previous);
     if (edited && textAnchor && previous && geometry &&
       geometry.contentWidth === constraints.contentWidth && geometry.contentHeight === constraints.contentHeight &&
+      geometry.characterSpacingControl === constraints.characterSpacingControl &&
       geometry.linePitchPx === constraints.linePitchPx && geometry.paginate === constraints.paginate &&
       !edited.isTable && !edited.toc &&
       edited.blocks.every((block) => !block.drawing && !block.charType && !block.field && !block.footnoteId && !block.commentRef)
@@ -72,7 +79,7 @@ export class StoryLayout {
     }
 
     const hasWrap = document.anchors.some((anchor) => anchor.wrap !== "none" || (anchor.drawing.anchorSet?.wrapType ?? "none") !== "none");
-    if ((previous && !geometry) || hasWrap || document.paragraphs.each((node) => node.data.isTable && node.data.hasAnchor)) {
+    if ((previous && (!geometry || geometry.characterSpacingControl !== constraints.characterSpacingControl)) || hasWrap || document.paragraphs.each((node) => node.data.isTable && node.data.hasAnchor)) {
       // 已绕排的片段不能当作普通段落行重新分页。每次从字流建立相同的定位基线。
       return this.layout(document, constraints);
     }
@@ -105,7 +112,7 @@ export class StoryLayout {
     for (let node = first; node?.data.paragraph === paragraph; node = node.next) {
       words.push(node.data);
     }
-    this.measure.runWords(words, constraints.measurer);
+    this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl);
     this.mix.applyWords(words);
     const tokens = this.tokens.buildWhile(first, (node) => node.data.paragraph === paragraph);
     return this.breaker.break(tokens, constraints.contentWidth);
@@ -141,8 +148,8 @@ export class StoryLayout {
     }
     this.layoutShapes(document, constraints);
     if (!flowed.wrapped) {
-      const { contentWidth, contentHeight, linePitchPx, paginate } = constraints;
-      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, linePitchPx, paginate });
+      const { contentWidth, contentHeight, linePitchPx, paginate, characterSpacingControl } = constraints;
+      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, linePitchPx, paginate, characterSpacingControl });
     }
     return flowed.lines;
   }

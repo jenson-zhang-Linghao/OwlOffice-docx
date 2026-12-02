@@ -3500,6 +3500,7 @@ export class Workspace {
   private applyPageSetup(document: Document): void {
     this.pageSetup.resetA4();
     this.pageSetup.adjustLineHeightInTable = document.adjustLineHeightInTable;
+    this.pageSetup.characterSpacingControl = document.characterSpacingControl;
     const section = document.sections[0];
     if (!section) {
       return;
@@ -3517,6 +3518,7 @@ export class Workspace {
       footerExtent: 0,
       linePitchPx: section.docGridType === "lines" || section.docGridType === "linesAndChars" ? section.linePitchPx : undefined,
       adjustLineHeightInTable: document.adjustLineHeightInTable,
+      characterSpacingControl: document.characterSpacingControl,
     });
   }
 

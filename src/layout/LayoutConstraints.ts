@@ -1,3 +1,4 @@
+import type { CharacterSpacingControl } from "../model/document/Document";
 import type { ITextMeasurer } from "./measure/ITextMeasurer";
 
 export interface LayoutConstraints {
@@ -11,6 +12,7 @@ export interface LayoutConstraints {
   pageHeight?: number;
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
+  characterSpacingControl?: CharacterSpacingControl;
   measurer: ITextMeasurer;
   paginate?: boolean;
 }

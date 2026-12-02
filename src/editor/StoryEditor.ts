@@ -98,6 +98,7 @@ export class StoryEditor extends EditorBase {
       pageHeight: this.pageSetup.height,
       linePitchPx: this.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.pageSetup.adjustLineHeightInTable,
+      characterSpacingControl: this.pageSetup.characterSpacingControl,
       measurer: this.draw instanceof Draw ? new CanvasMeasurer(this.draw) : new FallbackMeasurer(),
       paginate: this.slot === "body",
     };

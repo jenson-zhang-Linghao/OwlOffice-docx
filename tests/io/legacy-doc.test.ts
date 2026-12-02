@@ -13,12 +13,16 @@ describe("Word binary import", () => {
     expect(warnings).toEqual([]);
     expect(document.paragraphText()).toEqual(["Hi\t江西\n正文"]);
     expect(document.paragraphs.head?.data.blocks.every((block) => block.style.bold)).toBe(true);
+    expect(document.characterSpacingControl).toBe("compressPunctuation");
+    expect(document.paragraphs.head?.data.blocks[0].style.wHint).toBe("eastAsia");
 
     const exported = await new DocxWriter().write(document);
     expect(DocReader.matches(exported)).toBe(false);
     const reopened = await new DocxReader().read(exported);
     expect(reopened.paragraphText()).toEqual(document.paragraphText());
     expect(reopened.paragraphs.head?.data.blocks.every((block) => block.style.bold)).toBe(true);
+    expect(reopened.characterSpacingControl).toBe("compressPunctuation");
+    expect(reopened.paragraphs.head?.data.blocks[0].style.wHint).toBe("eastAsia");
   });
 
   it("rejects encrypted documents and cyclic chains", async () => {

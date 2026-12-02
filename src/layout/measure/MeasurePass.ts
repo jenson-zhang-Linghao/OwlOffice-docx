@@ -1,26 +1,30 @@
-import type { Document } from "../../model/document/Document";
+import type { CharacterSpacingControl, Document } from "../../model/document/Document";
 import type { Word } from "../../model/inline/Word";
-import { isEastAsiaWord } from "../classify/CharClass";
+import { isEastAsiaWord, isOpenPunChar } from "../classify/CharClass";
 import { characterScaleOf, fontSizeOf, glyphSizeOf } from "./FontSpec";
 import { measureAsianLayout } from "./AsianLayoutMetrics";
 import { measureEnclosed } from "./EnclosedMetrics";
 import { layoutMath } from "../../model/math/MathLayout";
 import type { ITextMeasurer } from "./ITextMeasurer";
 
+const COMPRESSIBLE_PUNCTUATION = new Set("、。，．：；？！“”‘’（）［］｛｝〈〉《》「」『』【】〔〕〖〗〘〙〚〛");
+
 export class MeasurePass {
-  run(document: Document, measurer: ITextMeasurer): void {
+  run(document: Document, measurer: ITextMeasurer, spacing = document.characterSpacingControl): void {
     document.words.each((node) => {
-      this.measureWord(node.data, measurer);
+      this.measureWord(node.data, measurer, spacing);
     });
   }
 
-  runWords(words: Word[], measurer: ITextMeasurer): void {
+  runWords(words: Word[], measurer: ITextMeasurer, spacing?: CharacterSpacingControl): void {
     for (const word of words) {
-      this.measureWord(word, measurer);
+      this.measureWord(word, measurer, spacing);
     }
   }
 
-  measureWord(word: Word, measurer: ITextMeasurer): void {
+  measureWord(word: Word, measurer: ITextMeasurer, spacing?: CharacterSpacingControl): void {
+    word.inkOffsetX = 0;
+    word.allowLinePunctuationCompression = spacing === undefined;
     const style = word.getStyle();
     const full = fontSizeOf(style);
     const glyph = glyphSizeOf(style);
@@ -78,8 +82,30 @@ export class MeasurePass {
     if (eastAsian && scale !== 1) {
       word.width = Math.max(1, Math.round(word.width));
     }
+    if (spacing && spacing !== "doNotCompress") {
+      const punctuation = COMPRESSIBLE_PUNCTUATION.has(word.char);
+      const kana = spacing === "compressPunctuationAndJapaneseKana" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word.char);
+      if (punctuation || kana) {
+        this.compressGlyph(word, measurer, glyph * scale, scale, punctuation);
+      }
+    }
     word.height = glyph;
     word.spacingAfter = 0;
     word.kernedWidth = word.width;
+  }
+
+  private compressGlyph(word: Word, measurer: ITextMeasurer, em: number, scale: number, punctuation: boolean): void {
+    const bounds = measurer.inkBounds?.(word.char, word.getStyle(), word.intChar);
+    if (!bounds && !punctuation) {
+      return;
+    }
+    const left = (bounds?.left ?? 0) * scale;
+    const right = (bounds?.right ?? 0) * scale;
+    const advance = Math.min(word.width, Math.max(em / 2, right - left + em / 16));
+    if (word.width - advance > 0.1) {
+      const shift = isOpenPunChar(word.char) ? advance - word.width : 0;
+      word.inkOffsetX = bounds ? Math.max(-left, Math.min(advance - right, shift)) : shift;
+      word.width = advance;
+    }
   }
 }

@@ -5,6 +5,29 @@ import { MeasurePass } from "../../src/layout/measure/MeasurePass";
 import type { ITextMeasurer } from "../../src/layout/measure/ITextMeasurer";
 
 describe("MeasurePass", () => {
+  it("压缩括号的留白并保留字形和西文宽度", () => {
+    const measurer: ITextMeasurer = {
+      measure: () => 16,
+      inkBounds: (text) => text === "（" ? { left: 10, right: 15 } : { left: 1, right: 6 },
+    };
+    const [open, close, latin, kana] = [..."（）Aか"].map((char) => {
+      const word = new Word();
+      word.char = char;
+      word.intChar = char.codePointAt(0)!;
+      word.block = new Block();
+      word.block.style = { fontSizePx: 16 };
+      return word;
+    });
+    const pass = new MeasurePass();
+    pass.runWords([open, close, latin, kana], measurer, "compressPunctuation");
+    expect([open, close, latin, kana].map((word) => word.kernedWidth)).toEqual([8, 8, 16, 16]);
+    expect([open.inkOffsetX, close.inkOffsetX]).toEqual([-8, 0]);
+    pass.measureWord(kana, measurer, "compressPunctuationAndJapaneseKana");
+    expect(kana.kernedWidth).toBe(8);
+    pass.measureWord(open, measurer, "doNotCompress");
+    expect(open).toMatchObject({ char: "（", kernedWidth: 16, inkOffsetX: 0 });
+  });
+
   it("字符缩放影响东亚字宽而保留原始字高", () => {
     const word = new Word();
     word.char = "汉";

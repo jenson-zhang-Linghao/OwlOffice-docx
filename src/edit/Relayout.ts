@@ -180,11 +180,13 @@ export class Relayout {
 
   constraints(story: StoryRef) {
     const measurer = this.measurer();
+    const { characterSpacingControl } = this.host.pageSetup;
     if (story.slot === "textbox") {
       const drawing = story.block.drawing;
       return {
         contentWidth: drawing ? textBoxGeometry(drawing).width : 80,
         contentHeight: Number.POSITIVE_INFINITY,
+        characterSpacingControl,
         measurer,
         paginate: false as const,
       };
@@ -198,6 +200,7 @@ export class Relayout {
         contentHeight: Number.POSITIVE_INFINITY,
         linePitchPx: this.host.pageSetup.adjustLineHeightInTable ? this.host.pageSetup.linePitchPx : undefined,
         adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
+        characterSpacingControl,
         measurer,
         paginate: false as const,
       };
@@ -213,6 +216,7 @@ export class Relayout {
       pageWidth: this.host.pageSetup.width,
       linePitchPx: this.host.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
+      characterSpacingControl,
       measurer,
       paginate: story.slot === "body",
     };
