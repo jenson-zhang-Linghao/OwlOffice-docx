@@ -124,7 +124,7 @@ import {
 } from "../../edit/TableLayout";
 import { TocCommand } from "../../edit/TocCommand";
 import { CitationCommand, InsertReferenceField, InsertReferenceParagraphs, OutlineLevelCommand, referenceBlock, type BookmarkAddition } from "../../edit/ReferenceCommands";
-import { outlineLevelOf } from "../../model/toc/Toc";
+import { isTocStart, outlineLevelOf } from "../../model/toc/Toc";
 import { TableBorderApplier, type TableBorderMode, type TableBorderPen } from "../../edit/TableBorderApplier";
 import { DocxWriter } from "../../io/docx/writer/DocxWriter";
 import type { RibbonState } from "../ribbon/Ribbon";
@@ -1275,7 +1275,7 @@ export class Workspace {
     const targets = document ? referenceTargets(document) : [];
     const paragraph = pos?.node?.data.paragraph;
     return {
-      hasToc: !!document?.paragraphs.each(({ data }) => data.toc?.role === "start"),
+      hasToc: !!document?.paragraphs.each(({ data }) => isTocStart(data)),
       hasBibliography: !!document?.paragraphs.each(({ data }) => data.bibliography?.start),
       outlineLevel: document && paragraph ? outlineLevelOf(paragraph, document.styles) ?? 10 : 10,
       canOutline: pos?.story.slot === "body" && !!paragraph && !paragraph.isTable && !paragraph.toc && !paragraph.bibliography,

@@ -136,7 +136,9 @@ export class StoryLayout {
     const flowed = this.anchors.finish(document, placed, constraints);
     this.assignParagraphLines(document, flowed.lines);
     document.anchors = flowed.anchors;
-    this.refreshToc(document, constraints);
+    if (constraints.paginate !== false) {
+      assignTocPages(document, constraints.contentHeight, flowed.lines);
+    }
     this.layoutShapes(document, constraints);
     if (!flowed.wrapped) {
       const { contentWidth, contentHeight, linePitchPx, paginate } = constraints;
@@ -174,13 +176,6 @@ export class StoryLayout {
       });
     };
     visit(document);
-  }
-
-  private refreshToc(document: Document, constraints: LayoutConstraints): void {
-    if (constraints.paginate === false) {
-      return;
-    }
-    assignTocPages(document, constraints.contentHeight);
   }
 
   private applyTableHeights(lines: Line[], contentWidth: number): void {

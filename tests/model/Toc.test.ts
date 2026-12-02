@@ -3,7 +3,7 @@ import { Block } from "../../src/model/block/Block";
 import { Paragraph } from "../../src/model/block/Paragraph";
 import { Document } from "../../src/model/document/Document";
 import { Line } from "../../src/model/line/Line";
-import { assignTocPages, outlineLevelOf, syncToc } from "../../src/model/toc/Toc";
+import { assignTocPages, isTocStart, outlineLevelOf, syncToc, tocPageRight } from "../../src/model/toc/Toc";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
@@ -127,5 +127,79 @@ describe("目录", () => {
     expect(items[2].toc?.role).toBe("end");
     expect(outlineLevelOf(items[3], document.styles)).toBe(1);
     expect(items[4].attrs.outlineLevel).toBe(2);
+  });
+
+  it("TOC 域从首条开始时保留标题、条目样式和分节页码，保存后仍可更新", async () => {
+    const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const styles = `<w:styles xmlns:w="${ns}">
+      <w:style w:type="paragraph" w:styleId="TocTitle"><w:name w:val="TOC Heading"/></w:style>
+      <w:style w:type="paragraph" w:styleId="level2"><w:name w:val="toc 2"/>
+        <w:pPr><w:ind w:left="420"/></w:pPr>
+      </w:style>
+      <w:style w:type="character" w:styleId="Link"><w:name w:val="Hyperlink"/>
+        <w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr>
+      </w:style>
+    </w:styles>`;
+    const documentXml = `<w:document xmlns:w="${ns}"><w:body>
+      <w:p><w:pPr><w:pStyle w:val="TocTitle"/></w:pPr><w:r><w:t>目 录</w:t></w:r></w:p>
+      <w:p>
+        <w:pPr><w:pStyle w:val="level2"/><w:tabs><w:tab w:val="right" w:pos="9061" w:leader="dot"/></w:tabs>
+          <w:ind w:firstLine="424" w:right="105"/>
+        </w:pPr>
+        <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+        <w:r><w:instrText>TOC \\o "1-2" \\h</w:instrText></w:r>
+        <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+        <w:hyperlink w:anchor="_Toc1">
+          <w:r><w:rPr><w:rStyle w:val="Link"/></w:rPr><w:t>1.1</w:t></w:r>
+          <w:r><w:rPr><w:b/><w:color w:val="AA2200"/></w:rPr><w:t>编写目的</w:t></w:r>
+          <w:r><w:tab/></w:r>
+          <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+          <w:r><w:instrText>PAGEREF _Toc1 \\h</w:instrText></w:r>
+          <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+          <w:r><w:t>9</w:t></w:r>
+          <w:r><w:fldChar w:fldCharType="end"/></w:r>
+        </w:hyperlink>
+      </w:p>
+      <w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>
+      <w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr>
+        <w:bookmarkStart w:id="1" w:name="_Toc1"/><w:r><w:t>编写目的</w:t></w:r><w:bookmarkEnd w:id="1"/>
+      </w:p>
+      <w:sectPr><w:pgNumType w:start="4" w:fmt="upperRoman"/></w:sectPr>
+    </w:body></w:document>`;
+    const reader = new DocxReader();
+    const original = reader.readPackage(DocxPackage.fromParts({ texts: { "word/styles.xml": styles, "word/document.xml": documentXml } }));
+    const [title, entry, end, chapter] = original.paragraphs.toArray();
+    expect(title.getFullText()).toBe("目 录");
+    expect(entry.toc).toMatchObject({ role: "entry", startsField: true, maxLevel: 2, level: 2, pageText: "9", targetId: chapter.id });
+    expect(entry.getFullText()).toBe("1.1编写目的");
+    expect(entry.blocks[0].link?.anchor).toBe("_Toc1");
+    expect(entry.blocks[0].style.color).toBeUndefined();
+    expect(entry.blocks[0].style.underline).toBeUndefined();
+    expect(entry.blocks[1].style).toMatchObject({ bold: true, color: "#AA2200" });
+    expect(entry.attrs.leftTwip).toBe(420);
+    expect(entry.attrs.tabs?.[0]).toMatchObject({ val: "right", leader: "dot" });
+    expect(tocPageRight(entry, 580)).toBe(578);
+    expect(end.toc?.role).toBe("end");
+
+    const onPage = (paragraph: Paragraph, pageIndex: number): Line => {
+      const line = Object.assign(new Line(), { paragraph, pageIndex, top: pageIndex * 800 });
+      paragraph.lines = [line];
+      return line;
+    };
+    assignTocPages(original, 800, [onPage(title, 0), onPage(chapter, 1)]);
+    expect(entry.toc).toMatchObject({ page: 4, pageText: "IV" });
+
+    const reopened = await reader.read(await new DocxWriter().write(original));
+    const saved = reopened.paragraphs.toArray();
+    expect(saved.map((paragraph) => paragraph.toc?.role)).toEqual([undefined, "entry", "end", undefined]);
+    expect(saved[1].toc).toMatchObject({ startsField: true, pageText: "IV", targetId: saved[3].id });
+    expect(saved[1].getFullText()).toBe("1.1编写目的");
+    expect(saved[1].attrs.tabs).toEqual(entry.attrs.tabs);
+    syncToc(reopened, null);
+    const updated = reopened.paragraphs.toArray();
+    expect(updated.filter(isTocStart)).toEqual([updated[1]]);
+    expect(updated[0].getFullText()).toBe("目 录");
+    expect(updated[1].attrs.tabs).toEqual(entry.attrs.tabs);
+    expect(updated[1].toc).toMatchObject({ role: "entry", startsField: true, targetId: updated[3].id });
   });
 });

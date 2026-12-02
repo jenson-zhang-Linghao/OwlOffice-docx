@@ -2,6 +2,8 @@ import { flagOff } from "../../model/style/ParagraphAttrs";
 import { Line } from "../../model/line/Line";
 import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
+import { tocPageRight } from "../../model/toc/Toc";
+import { glyphSizeOf } from "../measure/FontSpec";
 import { LayoutToken, gluedWidth } from "../token/LayoutToken";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
@@ -46,7 +48,7 @@ export class LineBreaker {
     const open = (token: LayoutToken) => {
       const prev = lines.at(-1);
       const isFirst = !prev || prev.paragraph !== token.start.data.paragraph || prev.isLast;
-      state.line = this.startLine(token, isFirst);
+      state.line = this.startLine(token, isFirst, contentWidth);
       return state.line;
     };
 
@@ -120,7 +122,7 @@ export class LineBreaker {
     this.metrics.restoreSpacing(line);
   }
 
-  private startLine(token: LayoutToken, isFirst: boolean): Line {
+  private startLine(token: LayoutToken, isFirst: boolean, contentWidth: number): Line {
     const line = new Line();
     line.startNode = token.start;
     line.paragraph = token.start.data.paragraph;
@@ -128,6 +130,12 @@ export class LineBreaker {
     const word = token.start.data;
     line.leftBlankWidth = this.metrics.leftBlank(line.paragraph, isFirst, word);
     line.rightBlankWidth = this.metrics.rightBlank(line.paragraph, word);
+    const toc = line.paragraph?.toc;
+    if (line.paragraph && toc?.role === "entry" && !toc.omitPage) {
+      const right = tocPageRight(line.paragraph, contentWidth);
+      const pageWidth = glyphSizeOf(toc.pageStyle ?? word.getStyle()) * 3;
+      line.rightBlankWidth = Math.max(line.rightBlankWidth, contentWidth - right + pageWidth);
+    }
     if (isFirst) {
       const label = line.paragraph?.attrs.titleSerial?.label ?? "";
       if (label) {

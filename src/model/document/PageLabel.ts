@@ -109,7 +109,7 @@ export function labelPages(lines: Line[], pageHeight: number, pageCount: number,
     if (!line.paragraph || line.type === "page") {
       continue;
     }
-    const page = Math.min(count - 1, Math.max(0, Math.floor(line.top / height)));
+    const page = Math.min(count - 1, Math.max(0, line.pageIndex ?? Math.floor(line.top / height)));
     if (!seen[page]) {
       indexes[page] = line.paragraph.sectionIndex ?? 0;
       seen[page] = true;

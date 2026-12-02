@@ -11,11 +11,13 @@ export class RunParser {
   private properties = new RunPropertiesParser();
   private drawings = new DrawingParser();
 
-  parse(rNode: Element, ctx: ParseContext, inherited?: RunStyle): Block {
+  parse(rNode: Element, ctx: ParseContext, inherited?: RunStyle, tocEntry = false): Block {
     const block = new Block();
     const rPr = first(rNode, "w:rPr");
     const styleId = attr(first(rPr, "w:rStyle"), "w:val");
-    const base = styleId ? mergeRunStyle(inherited, ctx.styles.getResolved(styleId).runStyle) : inherited;
+    // Word 用目录段落和直接格式绘制域结果，Hyperlink 字符样式只保留其引用。
+    const tocLinkStyle = tocEntry && styleId && ctx.styles.get(styleId)?.name?.toLowerCase() === "hyperlink";
+    const base = styleId && !tocLinkStyle ? mergeRunStyle(inherited, ctx.styles.getResolved(styleId).runStyle) : inherited;
     block.style = mergeRunStyle(base, this.properties.parse(rPr));
     if (styleId) {
       block.style.characterStyleId = styleId;

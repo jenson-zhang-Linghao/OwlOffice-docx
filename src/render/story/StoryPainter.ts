@@ -22,6 +22,7 @@ import { pictureFilter, pictureVisibleFractions } from "../../model/graphic/Pict
 import type { Table } from "../../model/table/Table";
 import { TableBorderPainter } from "../table/TableBorderPainter";
 import { cellVisibleRect, TableGeometry, type TableCellBox } from "../table/TableGeometry";
+import { tocPageRight, tocPageTab } from "../../model/toc/Toc";
 
 /** 画正文行、行内图和表格切片。 */
 
@@ -685,32 +686,32 @@ export class StoryPainter {
   }
 
   private paintTocPage(draw: Draw, line: Line, x: number, top: number): void {
-    const toc = line.paragraph?.toc;
-    const width = line.contentWidth;
-    if (!toc || width <= 0) {
+    const paragraph = line.paragraph;
+    const toc = paragraph?.toc;
+    if (!paragraph || !toc || toc.omitPage || line.contentWidth <= 0) {
       return;
     }
-    const page = toc.page > 0 ? String(toc.page) : "";
+    const page = toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
     const word = line.startNode?.data;
-    if (word) {
-      this.applyStyle(draw, word);
-    }
+    const style = toc.pageStyle ?? word?.getStyle();
+    draw.setFont(fontCss(style, 0x30));
+    draw.setFill(fillColorOf(style));
     const height = Math.max(line.maxCharHeight, 14);
     const baseline = top + line.beforeHeight + line.contentOffsetY + height * 0.85;
     const pageWidth = page ? draw.measureText(page) : 0;
-    const pageLeft = x + width - pageWidth - 2;
+    const pageLeft = x + tocPageRight(paragraph, line.contentWidth) - pageWidth;
     if (page) {
       draw.fillText(page, pageLeft, baseline);
     }
-    const textRight = x + line.leftBlankWidth + line.totalCharWidth + 8;
-    const dotsEnd = pageLeft - 8;
-    if (dotsEnd <= textRight) {
-      return;
-    }
-    draw.setFill("#8A8A8A");
-    const dotWidth = Math.max(draw.measureText("·"), 4);
-    for (let cursor = textRight; cursor + dotWidth <= dotsEnd; cursor += dotWidth) {
-      draw.fillText("·", cursor, baseline);
+    const tab = tocPageTab(paragraph);
+    const leader = tab ? tab.leader : "dot";
+    const mark = leader === "dot" ? "." : leaderMark(leader ?? "");
+    if (!mark) return;
+    const textRight = x + (word?.left ?? line.leftBlankWidth) + line.totalCharWidth + 2;
+    const end = pageLeft - 2;
+    const step = Math.max(draw.measureText(mark), 2);
+    for (let cursor = textRight; cursor + step <= end; cursor += step) {
+      draw.fillText(mark, cursor, baseline);
     }
   }
 

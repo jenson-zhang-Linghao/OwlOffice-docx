@@ -3,7 +3,7 @@ import type { Document } from "../model/document/Document";
 import { WordStreamBuilder } from "../model/flatten/WordStreamBuilder";
 import type { Word } from "../model/inline/Word";
 import type { LinkedNode } from "../model/list/LinkedList";
-import { syncToc } from "../model/toc/Toc";
+import { isTocStart, syncToc } from "../model/toc/Toc";
 import { CaretPos } from "../selection/CaretPos";
 import type { EditCommand } from "./EditCommand";
 import type { EditContext } from "./EditContext";
@@ -39,7 +39,7 @@ export class TocCommand implements EditCommand {
       this.beforeMarks = snapMarks(this.before);
       this.beforeWords = wordsOf(document);
       this.caretParagraph = this.ctx.selection.caret()?.node?.data.paragraph ?? null;
-      const hasToc = this.before.some((item) => item.toc?.role === "start");
+      const hasToc = this.before.some(isTocStart);
       const anchor = hasToc ? null : this.caretParagraph && this.before.includes(this.caretParagraph)
         ? this.caretParagraph : document.paragraphs.head?.data ?? null;
       syncToc(document, anchor);
@@ -63,7 +63,7 @@ export class TocCommand implements EditCommand {
   }
 
   private tocStart(document: Document): Paragraph | null {
-    return document.paragraphs.toArray().find((item) => item.toc?.role === "start") ?? null;
+    return document.paragraphs.toArray().find(isTocStart) ?? null;
   }
 
   private finish(document: Document, focus: Paragraph | null): void {

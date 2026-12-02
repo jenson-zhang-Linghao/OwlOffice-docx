@@ -5,6 +5,7 @@ import type { ParagraphAttrs } from "../../../../model/style/ParagraphAttrs";
 import { mergeParagraphAttrs } from "../../../../model/style/ParagraphAttrs";
 import type { NumberingLevel, TitleSerial } from "../../../../model/style/Numbering";
 import { formatOutlineLabel } from "../../../../model/style/OutlineLabel";
+import { tocStyleLevel } from "../../../../model/toc/Toc";
 import { attr, children, first } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 
@@ -43,7 +44,12 @@ export class ParagraphPropertiesParser {
 
     const numbered = this.applyNumbering(attrs, pPr, ctx, explicitStyleId);
     if (direct.hasInd) {
-      replaceIndent(attrs, direct.props);
+      const styleName = explicitStyleId ? ctx.styles.get(explicitStyleId)?.name : undefined;
+      if (tocStyleLevel(explicitStyleId, styleName)) {
+        replaceTocIndent(attrs, direct.props);
+      } else {
+        replaceIndent(attrs, direct.props);
+      }
     } else if (numbered) {
       const level = ctx.numbering.getLevel(attrs.numId ?? "", attrs.ilvl ?? "0");
       if (level && hasLevelIndent(level)) {
@@ -78,7 +84,8 @@ export class ParagraphPropertiesParser {
     if (!styleId) {
       return false;
     }
-    const linked = ctx.styles.get(styleId)?.paragraphAttrs;
+    const style = ctx.styles.get(styleId);
+    const linked = style?.name?.toLowerCase() === "toc heading" ? attrs : style?.paragraphAttrs;
     const level = linked?.titleSerial ?? (linked?.numId ? ctx.numbering.getLevel(linked.numId, linked.ilvl ?? "0") : undefined);
     if (!level) {
       return false;
@@ -264,6 +271,16 @@ function replaceIndent(attrs: ParagraphAttrs, source: ParagraphAttrs): void {
     delete attrs[key];
   }
   copyIndent(attrs, source);
+}
+
+function replaceTocIndent(attrs: ParagraphAttrs, source: ParagraphAttrs): void {
+  // 一级以外的目录样式经常只在样式里声明左缩进，段落本身只声明首行及右缩进。
+  const inherited = { ...attrs };
+  replaceIndent(attrs, source);
+  if (source.leftTwip == null && source.leftChars == null) {
+    attrs.leftTwip = inherited.leftTwip;
+    attrs.leftChars = inherited.leftChars;
+  }
 }
 
 function hasLevelIndent(level: NumberingLevel): boolean {

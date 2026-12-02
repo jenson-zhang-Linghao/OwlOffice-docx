@@ -7,7 +7,7 @@ import { mergeRunStyle } from "../../../../model/style/RunStyle";
 import { fieldKind, type FieldKind } from "../../../../model/document/PageLabel";
 import { hyperlinkTarget, type TextLink } from "../../../../model/field/TextLink";
 import type { RevisionMark } from "../../../../model/review/Review";
-import type { TocHint } from "../../../../model/toc/Toc";
+import { tocInstructionLevel, tocStyleLevel, type TocHint } from "../../../../model/toc/Toc";
 import { attr, children, descendants, first, matchesName, textOf } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 import { RunParser } from "../run/RunParser";
@@ -41,7 +41,9 @@ export class ParagraphParser {
       paragraph.tocHint = { instruction: probe.instruction, fieldEnd: probe.fieldEnd, anchor: probe.anchor };
     }
 
-    const runNodes = this.collectRuns(pNode, ctx);
+    const tocEntry = !!tocStyleLevel(styleId, styleId ? ctx.styles.get(styleId)?.name : undefined) ||
+      (!!probe.anchor && tocInstructionLevel(probe.instruction) != null);
+    const runNodes = this.collectRuns(pNode, ctx, tocEntry);
     if (runNodes.length === 0) {
       paragraph.addBlock(this.runs.parse(pPr ?? pNode, ctx, paragraph.inheritedRunStyle));
       paragraph.blocks[0].text = "";
@@ -69,7 +71,7 @@ export class ParagraphParser {
         paragraph.addBlock(block);
         continue;
       }
-      const block = this.runs.parse(source.node, ctx, paragraph.inheritedRunStyle);
+      const block = this.runs.parse(source.node, ctx, paragraph.inheritedRunStyle, tocEntry);
       if (source.field) {
         block.field = source.field;
         block.fieldInstr = source.instr;
@@ -77,11 +79,13 @@ export class ParagraphParser {
       }
       if (source.link) {
         block.link = source.link;
-        if (!block.style.color) {
-          block.style.color = "#0563C1";
-        }
-        if (!block.style.underline || block.style.underline === "none") {
-          block.style.underline = "single";
+        if (!tocEntry) {
+          if (!block.style.color) {
+            block.style.color = "#0563C1";
+          }
+          if (!block.style.underline || block.style.underline === "none") {
+            block.style.underline = "single";
+          }
         }
       }
       if (source.revision) {
@@ -98,7 +102,7 @@ export class ParagraphParser {
     return paragraph;
   }
 
-  private collectRuns(pNode: Element, ctx: ParseContext): RunSource[] {
+  private collectRuns(pNode: Element, ctx: ParseContext, tocEntry = false): RunSource[] {
     const runs: RunSource[] = [];
     const openComments = ctx.openCommentIds;
     let instruction = "";
@@ -128,7 +132,7 @@ export class ParagraphParser {
       }
       if (matchesName(child, "w:ins") || matchesName(child, "w:del")) {
         const revision = revisionOf(child);
-        for (const run of this.collectRuns(child, ctx)) runs.push({ ...run, revision: run.revision ?? revision });
+        for (const run of this.collectRuns(child, ctx, tocEntry)) runs.push({ ...run, revision: run.revision ?? revision });
         continue;
       }
       if (matchesName(child, "w:r")) {
@@ -187,7 +191,11 @@ export class ParagraphParser {
       }
       if (matchesName(child, "w:hyperlink")) {
         const link = linkFromElement(child, ctx);
-        runs.push(...this.nestedRuns(child).map((node) => ({ node, link, commentIds: openComments.slice() })));
+        if (tocEntry) {
+          runs.push(...this.collectRuns(child, ctx, tocEntry).map((run) => ({ ...run, link: run.link ?? link })));
+        } else {
+          runs.push(...this.nestedRuns(child).map((node) => ({ node, link, commentIds: openComments.slice() })));
+        }
         continue;
       }
       if (matchesName(child, "w:sdt")) {

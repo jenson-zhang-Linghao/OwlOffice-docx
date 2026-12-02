@@ -172,17 +172,21 @@ export class ParagraphSerializer {
     if (toc.role === "end") {
       return fieldChar("end");
     }
-    if (toc.role === "start") {
-      const max = toc.maxLevel || 3;
-      return `${fieldChar("begin")}${instrText(` TOC \\o "1-${max}" \\h \\z \\u `)}${fieldChar("separate")}${this.bodyRuns(paragraph)}`;
-    }
+    const start = toc.role === "start" || toc.startsField
+      ? fieldChar("begin") + instrText(` TOC \\o "1-${toc.maxLevel || 3}" \\h \\z \\u `) + fieldChar("separate")
+      : "";
     const title = this.bodyRuns(paragraph);
-    const page = toc.page > 0 ? String(toc.page) : "";
-    const inner = `${title}<w:r><w:tab/></w:r><w:r><w:t>${escapeXml(page)}</w:t></w:r>`;
-    if (!toc.targetBookmark) {
-      return inner;
+    if (toc.role === "start") return start + title;
+    let inner = title;
+    if (!toc.omitPage) {
+      const page = toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
+      const cached = `<w:r>${this.runs.propertiesOf(toc.pageStyle)}<w:t>${escapeXml(page)}</w:t></w:r>`;
+      const field = toc.targetBookmark
+        ? `<w:fldSimple w:instr=" PAGEREF ${escapeXml(toc.targetBookmark)} \\h ">${cached}</w:fldSimple>`
+        : cached;
+      inner += `<w:r><w:tab/></w:r>${field}`;
     }
-    return `<w:hyperlink w:anchor="${escapeXml(toc.targetBookmark)}">${inner}</w:hyperlink>`;
+    return start + (toc.targetBookmark ? hyperlinkXml({ anchor: toc.targetBookmark }, inner) : inner);
   }
 
   private tableSerializer(): TableSerializer {

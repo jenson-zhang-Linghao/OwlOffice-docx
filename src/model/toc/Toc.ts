@@ -1,6 +1,11 @@
 import { Block } from "../block/Block";
 import { Paragraph } from "../block/Paragraph";
 import type { Document } from "../document/Document";
+import { formatPageNumber, labelPages } from "../document/PageLabel";
+import { fieldArgs } from "../field/TextLink";
+import type { Line } from "../line/Line";
+import type { RunStyle } from "../style/RunStyle";
+import type { TabStop } from "../style/ParagraphAttrs";
 import type { StyleSheet } from "../style/StyleSheet";
 
 /** 目录段落：标题、条目或域结束标记。 */
@@ -11,6 +16,10 @@ export interface TocMark {
   targetId: number;
   targetBookmark: string;
   page: number;
+  startsField?: boolean;
+  pageText?: string;
+  pageStyle?: RunStyle;
+  omitPage?: boolean;
 }
 
 /** 读入时从域指令和超链接上摘下来的信息，绑定后再用。 */
@@ -39,6 +48,23 @@ export function headingLevelFromName(name: string | undefined): number | undefin
 export function tocStyleLevel(styleId?: string, name?: string): number | undefined {
   const match = `${styleId ?? ""} ${name ?? ""}`.match(/\btoc\s*([1-9])\b/i);
   return match ? Number(match[1]) : undefined;
+}
+
+export function isTocStart(paragraph: Paragraph): boolean {
+  const toc = paragraph.toc;
+  return toc?.role === "start" || toc?.startsField === true;
+}
+
+export function tocPageTab(paragraph: Paragraph): TabStop | undefined {
+  let right: TabStop | undefined;
+  for (const stop of paragraph.attrs.tabs ?? []) {
+    if (stop.val === "right" || stop.val === "decimal") right = stop;
+  }
+  return right;
+}
+
+export function tocPageRight(paragraph: Paragraph, contentWidth: number): number {
+  return Math.max(0, Math.min(tocPageTab(paragraph)?.posPx ?? contentWidth, contentWidth - 2));
 }
 
 export function tocInstructionLevel(instr: string): number | null {
@@ -95,7 +121,7 @@ export function collectHeadings(document: Document, maxLevel: number): TocHeadin
 /** 没有目录时插在 anchor 前面；已有目录则按当前标题重做条目。 */
 export function syncToc(document: Document, insertBefore: Paragraph | null): void {
   ensureTocStyles(document);
-  let starts = document.paragraphs.toArray().filter((paragraph) => paragraph.toc?.role === "start");
+  let starts = document.paragraphs.toArray().filter(isTocStart);
   if (!starts.length) {
     const start = makeStart(document, 3);
     if (insertBefore) {
@@ -110,28 +136,30 @@ export function syncToc(document: Document, insertBefore: Paragraph | null): voi
   }
 }
 
-export function assignTocPages(document: Document, pageHeight: number): void {
+export function assignTocPages(document: Document, pageHeight: number, lines?: Line[]): void {
   if (!Number.isFinite(pageHeight) || pageHeight <= 0) {
     return;
   }
-  const pages = new Map<number, number>();
-  document.paragraphs.each((node) => {
-    const first = node.data.lines[0];
-    if (!first || node.data.toc) {
-      return;
-    }
-    pages.set(node.data.id, Math.floor(first.top / pageHeight) + 1);
-  });
+  const entries: TocMark[] = [];
   document.paragraphs.each((node) => {
     const toc = node.data.toc;
-    if (!toc || toc.role !== "entry") {
-      return;
-    }
-    const page = pages.get(toc.targetId);
-    if (page) {
-      toc.page = page;
-    }
+    if (toc?.role === "entry" && !toc.omitPage) entries.push(toc);
   });
+  if (!entries.length) return;
+
+  const pageOf = (line: Line): number => Math.max(0, line.pageIndex ?? Math.floor(line.top / pageHeight));
+  const bodyLines = lines ?? document.paragraphs.toArray().flatMap((paragraph) => paragraph.lines);
+  const count = bodyLines.reduce((max, line) => Math.max(max, pageOf(line) + 1), 1);
+  const labels = labelPages(bodyLines, pageHeight, count, document.sections);
+  const targets = new Map<number, Paragraph>(document.paragraphs.toArray().map((paragraph) => [paragraph.id, paragraph]));
+  for (const toc of entries) {
+    const first = targets.get(toc.targetId)?.lines.find((line) => line.type !== "page");
+    if (!first) continue;
+    const label = labels[pageOf(first)];
+    if (!label) continue;
+    toc.page = label.pageNumber;
+    toc.pageText = formatPageNumber(label.pageNumber, label.fmt);
+  }
 }
 
 /** 把读入的 TOC 域结果绑成可刷新的目录条目。 */
@@ -148,10 +176,15 @@ export function bindDocumentToc(document: Document): void {
     const paragraph = node.data;
     const hint = paragraph.tocHint;
     const maxLevel = hint ? tocInstructionLevel(hint.instruction) : null;
+    const styleName = paragraph.attrs.styleId ? document.styles.get(paragraph.attrs.styleId)?.name : undefined;
+    const level = tocStyleLevel(paragraph.attrs.styleId, styleName);
+    const isEntry = !!level || !!hint?.anchor || paragraph.blocks.some((block) => block.field === "PAGEREF");
     if (maxLevel != null) {
-      paragraph.toc = mark("start", maxLevel, 0, 0, "");
       active = maxLevel;
-      return;
+      if (!isEntry) {
+        paragraph.toc = mark("start", maxLevel, 0, 0, "");
+        return;
+      }
     }
     if (active == null) {
       return;
@@ -161,41 +194,62 @@ export function bindDocumentToc(document: Document): void {
       active = null;
       return;
     }
-    if (!looksLikeEntry(paragraph, hint, document.styles)) {
+    if (!isEntry) {
       active = null;
       return;
     }
-    const styleName = paragraph.attrs.styleId ? document.styles.get(paragraph.attrs.styleId)?.name : undefined;
-    const level = tocStyleLevel(paragraph.attrs.styleId, styleName) ?? 1;
-    const anchor = hint?.anchor ?? "";
+    const result = splitEntry(paragraph);
+    const anchor = hint?.anchor ?? result.bookmark;
     const target = anchor ? bookmarks.get(anchor) : undefined;
-    keepTitle(paragraph);
-    paragraph.toc = mark("entry", active, level, target?.id ?? 0, anchor);
-    applyEntryAttrs(paragraph, level);
+    paragraph.toc = {
+      ...mark("entry", active, level ?? 1, target?.id ?? 0, anchor),
+      startsField: maxLevel != null,
+      pageText: result.pageText,
+      pageStyle: result.pageStyle,
+      omitPage: !result.hasPage,
+    };
   });
 }
 
 function rebuildAround(document: Document, start: Paragraph): void {
   const maxLevel = start.toc?.maxLevel || 3;
+  const headings = collectHeadings(document, maxLevel);
+  const startsOnEntry = start.toc?.role === "entry";
+  if (startsOnEntry && !headings.length) return;
+  const formats = new Map<number, Paragraph>();
+  if (startsOnEntry) formats.set(start.toc!.level, start);
   let node = start.node?.next ?? null;
   while (node) {
     const role = node.data.toc?.role;
-    if (role !== "entry" && role !== "end") {
+    if (isTocStart(node.data) || (role !== "entry" && role !== "end")) {
       break;
     }
+    if (role === "entry" && !formats.has(node.data.toc!.level)) formats.set(node.data.toc!.level, node.data);
     const next = node.next;
     document.removeParagraph(node.data);
     node = next;
+    if (role === "end") break;
   }
-  const headings = collectHeadings(document, maxLevel);
   let after = start;
   for (const heading of headings) {
     const bookmark = ensureBookmark(heading.paragraph);
     const entry = makeEntry(document, heading, maxLevel, bookmark);
+    const format = formats.get(heading.level);
+    if (format) {
+      entry.attrs = { ...format.attrs };
+      entry.blocks[0].style = { ...format.blocks[0]?.style };
+      entry.toc!.omitPage = format.toc?.omitPage;
+      entry.toc!.pageStyle = format.toc?.pageStyle;
+    }
+    entry.sectionIndex = start.sectionIndex;
+    if (startsOnEntry && after === start) entry.toc!.startsField = true;
     document.insertParagraphAfter(after, entry);
     after = entry;
   }
-  document.insertParagraphAfter(after, makeEnd(document, maxLevel));
+  const end = makeEnd(document, maxLevel);
+  end.sectionIndex = start.sectionIndex;
+  document.insertParagraphAfter(after, end);
+  if (startsOnEntry) document.removeParagraph(start);
 }
 
 function makeStart(document: Document, maxLevel: number): Paragraph {
@@ -262,14 +316,6 @@ function applyEntryAttrs(paragraph: Paragraph, level: number): void {
   }
 }
 
-function looksLikeEntry(paragraph: Paragraph, hint: TocHint | undefined, styles: StyleSheet): boolean {
-  const styleName = paragraph.attrs.styleId ? styles.get(paragraph.attrs.styleId)?.name : undefined;
-  if (tocStyleLevel(paragraph.attrs.styleId, styleName)) {
-    return true;
-  }
-  return !!hint?.anchor;
-}
-
 function isTocEnd(paragraph: Paragraph, hint: TocHint | undefined): boolean {
   if (!hint?.fieldEnd || hint.anchor) {
     return false;
@@ -284,20 +330,20 @@ function hasInstruction(instruction: string, name: string): boolean {
   return instruction.split(/\s+/).some((token) => token.toUpperCase() === name);
 }
 
-function keepTitle(paragraph: Paragraph): void {
-  const parts: string[] = [];
-  for (const block of paragraph.blocks) {
-    const tab = block.text.indexOf("\t");
-    if (tab >= 0) {
-      parts.push(block.text.slice(0, tab));
-      break;
-    }
-    parts.push(block.text);
-  }
-  const title = parts.join("").replace(/\s+/g, " ").trim();
-  const style = paragraph.blocks.find((block) => block.text && !block.text.includes("\t"))?.style ?? {};
-  const block = new Block();
-  block.text = title;
-  block.style = style;
-  paragraph.blocks = [block];
+function splitEntry(paragraph: Paragraph) {
+  const blocks = paragraph.blocks;
+  const fieldAt = blocks.findIndex((block) => block.field === "PAGEREF");
+  let tabAt = (fieldAt >= 0 ? fieldAt : blocks.length) - 1;
+  while (tabAt >= 0 && blocks[tabAt].text !== "\t") tabAt -= 1;
+  const start = fieldAt >= 0 ? fieldAt : tabAt + 1;
+  if (fieldAt < 0 && tabAt < 0) return { hasPage: false, bookmark: "" };
+  paragraph.blocks = blocks.slice(0, tabAt >= 0 ? tabAt : fieldAt);
+  if (!paragraph.blocks.length) paragraph.addBlock(new Block());
+  const result = blocks.slice(start);
+  return {
+    hasPage: true,
+    bookmark: fieldAt >= 0 ? fieldArgs(blocks[fieldAt].fieldInstr ?? "").args[0] ?? "" : "",
+    pageText: result.map((block) => block.text).join("").trim(),
+    pageStyle: result.find((block) => block.text)?.style,
+  };
 }
