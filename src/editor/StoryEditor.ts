@@ -99,6 +99,8 @@ export class StoryEditor extends EditorBase {
       linePitchPx: this.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.pageSetup.adjustLineHeightInTable,
       characterSpacingControl: this.pageSetup.characterSpacingControl,
+      defaultTabStopTwip: this.pageSetup.defaultTabStopTwip,
+      decimalSymbol: this.pageSetup.decimalSymbol,
       measurer: this.draw instanceof Draw ? new CanvasMeasurer(this.draw) : new FallbackMeasurer(),
       paginate: this.slot === "body",
     };

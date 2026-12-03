@@ -4,6 +4,7 @@ export interface CellMerge {
   colSpan: number;
   rowSpan: number;
   continueRow: boolean;
+  horizontal?: "restart" | "continue";
 }
 
 export class TableMergeParser {
@@ -16,9 +17,13 @@ export class TableMergeParser {
     if (!tcPr) {
       return merge;
     }
-    const span = attr(first(tcPr, "w:gridSpan"), "w:val");
-    if (span) {
-      merge.colSpan = Number(span) || 1;
+    const span = Number(attr(first(tcPr, "w:gridSpan"), "w:val"));
+    if (Number.isSafeInteger(span) && span > 0) {
+      merge.colSpan = span;
+    }
+    const horizontal = first(tcPr, "w:hMerge");
+    if (horizontal) {
+      merge.horizontal = attr(horizontal, "w:val") === "restart" ? "restart" : "continue";
     }
     const vMerge = first(tcPr, "w:vMerge");
     if (vMerge) {

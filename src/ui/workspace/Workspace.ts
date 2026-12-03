@@ -1637,6 +1637,7 @@ export class Workspace {
         const crop = centeredPictureCrop(image.width, image.height, drawing.width / drawing.height);
         drawing.url = image.url;
         drawing.sourceUrl = image.sourceUrl;
+        drawing.embeddedPicture = undefined;
         const appearance = { ...drawing.pictureAppearance, crop: isPictureCrop(crop) && Object.values(crop).some(Boolean) ? crop : undefined };
         drawing.pictureAppearance = Object.values(appearance).some((value) => value !== undefined) ? appearance : undefined;
       });
@@ -3501,16 +3502,21 @@ export class Workspace {
     this.pageSetup.resetA4();
     this.pageSetup.adjustLineHeightInTable = document.adjustLineHeightInTable;
     this.pageSetup.characterSpacingControl = document.characterSpacingControl;
+    this.pageSetup.defaultTabStopTwip = document.defaultTabStopTwip;
+    this.pageSetup.decimalSymbol = document.decimalSymbol;
     const section = document.sections[0];
     if (!section) {
       return;
     }
+    const gutter = section.gutterPx ?? 0;
+    const top = section.topMarginPx ?? this.pageSetup.headerHeight;
+    const horizontalGutter = document.gutterAtTop ? 0 : gutter;
     this.pageSetup.assign({
       width: section.pageWidthPx,
       height: section.pageHeightPx,
-      leftMargin: section.leftMarginPx,
-      rightMargin: section.rightMarginPx,
-      headerHeight: section.topMarginPx,
+      leftMargin: (section.leftMarginPx ?? this.pageSetup.leftMargin) + (section.rtlGutter ? 0 : horizontalGutter),
+      rightMargin: (section.rightMarginPx ?? this.pageSetup.rightMargin) + (section.rtlGutter ? horizontalGutter : 0),
+      headerHeight: document.gutterAtTop ? top + (top < 0 ? -gutter : gutter) : top,
       footerHeight: section.bottomMarginPx,
       headerFromEdge: section.headerFromEdgePx ?? twipToPx(720),
       footerFromEdge: section.footerFromEdgePx ?? twipToPx(720),
@@ -3519,6 +3525,8 @@ export class Workspace {
       linePitchPx: section.docGridType === "lines" || section.docGridType === "linesAndChars" ? section.linePitchPx : undefined,
       adjustLineHeightInTable: document.adjustLineHeightInTable,
       characterSpacingControl: document.characterSpacingControl,
+      defaultTabStopTwip: document.defaultTabStopTwip,
+      decimalSymbol: document.decimalSymbol,
     });
   }
 

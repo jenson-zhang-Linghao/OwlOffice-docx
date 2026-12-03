@@ -1,20 +1,31 @@
 import { halfPointToPx, parseNumber } from "../../../../shared/units";
 import type { RunStyle } from "../../../../model/style/RunStyle";
+import { readHalfPoints, readTwips } from "../../ooxml/OoxmlUnits";
+import type { ThemeFonts } from "../ThemeFonts";
 import { attr, first } from "../../ooxml/XmlQuery";
 
 export class RunPropertiesParser {
-  parse(rPr: Element | null): RunStyle {
+  parse(rPr: Element | null, theme?: ThemeFonts): RunStyle {
     if (!rPr) {
       return {};
     }
     const style: RunStyle = {};
+    const lang = first(rPr, "w:lang");
+    const local = { eastAsia: attr(lang, "w:eastAsia"), bidi: attr(lang, "w:bidi") };
+    if (local.eastAsia) style.eastAsiaLanguage = local.eastAsia;
+    const complex = first(rPr, "w:cs");
+    const rtl = first(rPr, "w:rtl");
+    if (complex) style.complexScript = on(attr(complex, "w:val"));
+    if (rtl) style.rtl = on(attr(rtl, "w:val"));
     const fonts = first(rPr, "w:rFonts");
     if (fonts) {
+      const hint = attr(fonts, "w:hint");
+      if (hint) style.wHint = hint;
       for (const [key, name] of [
-        ["wHint", "w:hint"], ["wAscii", "w:ascii"], ["wEastAsia", "w:eastAsia"],
-        ["wCs", "w:cs"], ["wHAnsi", "w:hAnsi"],
+        ["wAscii", "ascii"], ["wEastAsia", "eastAsia"], ["wCs", "cs"], ["wHAnsi", "hAnsi"],
       ] as const) {
-        const value = attr(fonts, name);
+        const reference = attr(fonts, `w:${name}Theme`) ?? (name === "cs" ? attr(fonts, "w:cstheme") : undefined);
+        const value = theme?.resolve(reference, local) ?? attr(fonts, `w:${name}`);
         if (value) style[key] = value;
       }
     }
@@ -23,13 +34,20 @@ export class RunPropertiesParser {
       style.characterScale = scale;
     }
 
+    const spacing = readTwips(attr(first(rPr, "w:spacing"), "w:val"));
+    if (spacing != null) style.characterSpacingTwip = spacing;
+    const kerning = readHalfPoints(attr(first(rPr, "w:kern"), "w:val"));
+    if (kerning != null && kerning >= 0) style.kerningHalfPoint = kerning;
+
     const color = attr(first(rPr, "w:color"), "w:val");
     if (color) {
       style.color = color === "auto" ? "#000000" : `#${color}`;
     }
 
-    const sz = attr(first(rPr, "w:sz"), "w:val") ?? attr(first(rPr, "w:szCs"), "w:val");
-    const halfPoint = parseNumber(sz);
+    const complexSize = readHalfPoints(attr(first(rPr, "w:szCs"), "w:val"));
+    if (complexSize != null) style.fontSizeCsHalfPoint = complexSize;
+    const sz = attr(first(rPr, "w:sz"), "w:val");
+    const halfPoint = readHalfPoints(sz);
     if (halfPoint != null) {
       style.fontSizeHalfPoint = halfPoint;
       style.fontSizePx = halfPointToPx(halfPoint);
@@ -47,17 +65,17 @@ export class RunPropertiesParser {
 
     const bold = first(rPr, "w:b");
     if (bold) {
-      style.bold = attr(bold, "w:val") !== "0";
+      style.bold = on(attr(bold, "w:val"));
     }
 
     const italic = first(rPr, "w:i");
     if (italic) {
-      style.italic = attr(italic, "w:val") !== "0";
+      style.italic = on(attr(italic, "w:val"));
     }
     const smallCaps = first(rPr, "w:smallCaps");
     if (smallCaps) {
       const value = attr(smallCaps, "w:val");
-      style.smallCaps = value !== "0" && value !== "off" && value !== "false";
+      style.smallCaps = on(value);
     }
 
     const underline = attr(first(rPr, "w:u"), "w:val");
@@ -72,10 +90,14 @@ export class RunPropertiesParser {
     }
 
     const vert = attr(first(rPr, "w:vertAlign"), "w:val");
-    if (vert === "superscript" || vert === "subscript") {
+    if (vert === "superscript" || vert === "subscript" || vert === "baseline") {
       style.vertAlign = vert;
     }
 
     return style;
   }
+}
+
+function on(value: string | undefined): boolean {
+  return value !== "0" && value !== "off" && value !== "false";
 }

@@ -13,6 +13,8 @@ export interface LayoutConstraints {
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
+  defaultTabStopTwip?: number;
+  decimalSymbol?: string;
   measurer: ITextMeasurer;
   paginate?: boolean;
 }

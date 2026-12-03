@@ -273,7 +273,7 @@ export class StoryPainter {
     const boxTop = top + line.beforeHeight + line.contentOffsetY;
     const baseline = boxTop + height * 0.85;
     if (word) {
-      draw.setFont(fontCss(word.getStyle(), word.intChar));
+      draw.setFont(fontCss(word.getStyle(), word.intChar, undefined, word.useDocxFontFallback));
     }
     const width = draw.measureText(line.outlineLabel);
     const textLeft = x + line.leftBlankWidth;
@@ -346,13 +346,13 @@ export class StoryPainter {
     };
     if (word.block?.footnoteId || word.block?.endnoteId || word.block?.commentRef) {
       const raised = { ...style, vertAlign: undefined, fontSizePx: Math.max(8, (style?.fontSizePx ?? 16) * 0.72) };
-      draw.setFont(fontCss(raised, word.intChar));
+      draw.setFont(fontCss(raised, word.intChar, undefined, word.useDocxFontFallback));
       drawText(word.char, left, baseline - height * 0.28);
       return;
     }
     if (align === "superscript" || align === "subscript") {
       const shrunk = { ...style, vertAlign: undefined, fontSizePx: Math.max(8, (style?.fontSizePx ?? 16) * 0.65) };
-      draw.setFont(fontCss(shrunk, word.intChar));
+      draw.setFont(fontCss(shrunk, word.intChar, undefined, word.useDocxFontFallback));
       const shift = align === "subscript" ? -height * 0.12 : height * 0.32;
       drawText(word.char, left + word.inkOffsetX, baseline - shift);
       return;
@@ -793,7 +793,7 @@ export class StoryPainter {
 
   private applyStyle(draw: Draw, word: Word): void {
     const style = word.getStyle();
-    draw.setFont(fontCss(style, word.intChar));
+    draw.setFont(fontCss(style, word.intChar, undefined, word.useDocxFontFallback));
     draw.setFill(fillColorOf(style));
   }
 }

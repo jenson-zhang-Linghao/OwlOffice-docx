@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
+import { cellInsets } from "../../src/layout/table/TableMetrics";
 import { Paragraph } from "../../src/model/block/Paragraph";
 import { Document } from "../../src/model/document/Document";
 import { Table, TableCell, TableColumn, TableRow } from "../../src/model/table/Table";
@@ -68,6 +69,34 @@ describe("表格版式读写", () => {
     expect(table?.rows[0].cells[0].vAlign).toBe("center");
     expect(table?.rows[0].cells[0].width).toEqual({ type: "pct", value: 50 });
     expect(table?.rows[0].cells[1].margin?.top).toBe(twipToPx(120));
+  });
+
+  it("逐边应用表格行和单元格的边距覆盖，并保存到原来的层级", async () => {
+    const input = xml.replace("<w:tr>", `<w:tr>
+        <w:tblPrEx>
+          <w:tblCellMar>
+            <w:top w:w="60" w:type="dxa"/>
+            <w:start w:w="108" w:type="dxa"/>
+          </w:tblCellMar>
+        </w:tblPrEx>`).replace(`<w:top w:w="120" w:type="dxa"/>
+              <w:left w:w="0" w:type="dxa"/>
+              <w:bottom w:w="120" w:type="dxa"/>
+              <w:right w:w="0" w:type="dxa"/>`, '<w:left w:w="0" w:type="dxa"/>');
+    const reader = new DocxReader();
+    const document = reader.readPackage(DocxPackage.fromParts({ texts: { "word/document.xml": input } }));
+    const verify = (doc: Document) => {
+      const table = doc.paragraphs.toArray()[0].table!;
+      const row = table.rows[0];
+      expect(row.cellMargin).toEqual({ top: 4, left: 7.2 });
+      expect(cellInsets(table, row.cells[0])).toEqual({ top: 4, left: 7.2, bottom: 0, right: twipToPx(200) });
+      expect(cellInsets(table, row.cells[1])).toEqual({ top: 4, left: 0, bottom: 0, right: twipToPx(200) });
+    };
+
+    verify(document);
+    const saved = await new DocxWriter().write(document);
+    const savedXml = (await DocxPackage.open(saved)).xml("word/document.xml");
+    expect(savedXml).toMatch(/<w:tr><w:tblPrEx><w:tblCellMar>.*?<\/w:tblCellMar><\/w:tblPrEx><w:trPr>/);
+    verify(await reader.read(saved));
   });
 
   it("写回后再读回这些属性", async () => {

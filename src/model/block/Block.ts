@@ -1,3 +1,4 @@
+import { halfPointToPx } from "../../shared/units";
 import type { FieldKind } from "../document/PageLabel";
 import type { TextLink } from "../field/TextLink";
 import type { Drawing } from "../inline/Drawing";
@@ -5,7 +6,7 @@ import type { AsianLayoutSpec } from "../inline/AsianLayout";
 import type { EnclosedSpec } from "../inline/EnclosedChar";
 import type { MathExpr, MathView } from "../math/MathExpr";
 import type { RevisionMark } from "../review/Review";
-import { resolveFontFamily, type RunStyle } from "../style/RunStyle";
+import { isComplexScriptCode, resolveFontFamily, type RunStyle } from "../style/RunStyle";
 
 export class Block {
   text = "";
@@ -42,8 +43,11 @@ export class Block {
   }
 
   getStyle(charCode = 0): RunStyle {
+    const cs = this.style.rtl || this.style.complexScript || this.style.wHint === "cs" || isComplexScriptCode(charCode);
+    const half = cs ? this.style.fontSizeCsHalfPoint : undefined;
     return {
       ...this.style,
+      ...(half != null ? { fontSizeHalfPoint: half, fontSizePx: halfPointToPx(half) } : undefined),
       fontFamily: resolveFontFamily(this.style, charCode),
     };
   }

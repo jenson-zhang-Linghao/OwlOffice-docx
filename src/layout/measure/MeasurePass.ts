@@ -3,27 +3,32 @@ import type { Word } from "../../model/inline/Word";
 import { isEastAsiaWord, isOpenPunChar } from "../classify/CharClass";
 import { characterScaleOf, fontSizeOf, glyphSizeOf } from "./FontSpec";
 import { measureAsianLayout } from "./AsianLayoutMetrics";
+import { twipToPx } from "../../shared/units";
 import { measureEnclosed } from "./EnclosedMetrics";
 import { layoutMath } from "../../model/math/MathLayout";
 import type { ITextMeasurer } from "./ITextMeasurer";
 
+const DOCX_CLOSING_PUNCTUATION = new Set("，。、．：；！？）］｝〉》」』】〕〗〙〛");
+const EAST_ASIAN_QUOTES = new Set("“”‘’");
 const COMPRESSIBLE_PUNCTUATION = new Set("、。，．：；？！“”‘’（）［］｛｝〈〉《》「」『』【】〔〕〖〗〘〙〚〛");
 
 export class MeasurePass {
   run(document: Document, measurer: ITextMeasurer, spacing = document.characterSpacingControl): void {
     document.words.each((node) => {
-      this.measureWord(node.data, measurer, spacing);
+      this.measureWord(node.data, measurer, spacing, document.fitDocxCellPunctuation);
     });
   }
 
-  runWords(words: Word[], measurer: ITextMeasurer, spacing?: CharacterSpacingControl): void {
+  runWords(words: Word[], measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false): void {
     for (const word of words) {
-      this.measureWord(word, measurer, spacing);
+      this.measureWord(word, measurer, spacing, docxCell);
     }
   }
 
-  measureWord(word: Word, measurer: ITextMeasurer, spacing?: CharacterSpacingControl): void {
+  measureWord(word: Word, measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false): void {
     word.inkOffsetX = 0;
+    word.punctuationFitRoom = 0;
+    word.useDocxFontFallback = docxCell;
     word.allowLinePunctuationCompression = spacing === undefined;
     const style = word.getStyle();
     const full = fontSizeOf(style);
@@ -48,7 +53,7 @@ export class MeasurePass {
       word.kernedWidth = 0;
       return;
     }
-    if (word.isEnterChar()) {
+    if (word.isEnterChar() || word.char === "\u00ad") {
       word.width = 0;
       word.height = full;
       word.spacingAfter = 0;
@@ -73,8 +78,12 @@ export class MeasurePass {
     }
     const eastAsian = isEastAsiaWord(word.char, word.intChar);
     const scale = characterScaleOf(style);
-    word.width = measurer.measure(word.char, style, word.intChar);
-    if (eastAsian) {
+    word.width = measurer.measure(word.char, style, word.intChar, docxCell);
+    const quote = docxCell && style?.wHint === "eastAsia" && EAST_ASIAN_QUOTES.has(word.char);
+    const han = docxCell && style?.wEastAsia && /\p{Script=Han}/u.test(word.char);
+    if (han && scale === 1 && Math.abs(word.width - glyph) <= glyph / 8) {
+      word.width = glyph;
+    } else if (eastAsian || quote) {
       word.width = Math.max(word.width, glyph);
     }
     word.width *= scale;
@@ -85,17 +94,27 @@ export class MeasurePass {
     if (spacing && spacing !== "doNotCompress") {
       const punctuation = COMPRESSIBLE_PUNCTUATION.has(word.char);
       const kana = spacing === "compressPunctuationAndJapaneseKana" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word.char);
-      if (punctuation || kana) {
+      const align = word.paragraph?.attrs.textAlign;
+      const fitInLine = docxCell && (align === "both" || align === "justify");
+      if (punctuation && fitInLine) {
+        if (scale === 1 && DOCX_CLOSING_PUNCTUATION.has(word.char)) {
+          const right = measurer.inkBounds?.(word.char, style, word.intChar, docxCell)?.right;
+          if (right !== undefined) {
+            word.punctuationFitRoom = Math.max(0, word.width - Math.max(glyph * .75, right + glyph / 16));
+          }
+        }
+      } else if (punctuation || kana) {
         this.compressGlyph(word, measurer, glyph * scale, scale, punctuation);
       }
     }
+    word.width = Math.max(0, word.width + twipToPx(style?.characterSpacingTwip ?? 0));
     word.height = glyph;
     word.spacingAfter = 0;
     word.kernedWidth = word.width;
   }
 
   private compressGlyph(word: Word, measurer: ITextMeasurer, em: number, scale: number, punctuation: boolean): void {
-    const bounds = measurer.inkBounds?.(word.char, word.getStyle(), word.intChar);
+    const bounds = measurer.inkBounds?.(word.char, word.getStyle(), word.intChar, word.useDocxFontFallback);
     if (!bounds && !punctuation) {
       return;
     }

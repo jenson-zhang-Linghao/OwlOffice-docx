@@ -8,7 +8,7 @@ import { DocxPackage } from "../ooxml/DocxPackage";
 import { CITATION_PROPS_OVERRIDE, CITATION_REL, writeCitationParts } from "../ooxml/CitationParts";
 import { escapeXml } from "../ooxml/XmlEscape";
 import { paragraphIndentXml, paragraphPropertiesXml } from "./paragraph/ParagraphPropertiesWriter";
-import { PartAssets, type WrittenImage, type WrittenRel } from "./package/PartAssets";
+import { PartAssets, type WrittenRel } from "./package/PartAssets";
 import { rootRelsXml, stylesXml, wrapDocumentXml, wrapStoryXml } from "./package/DefaultParts";
 import { RunSerializer } from "./run/RunSerializer";
 import { commentsXml, notesXml } from "./review/ReviewSerializer";
@@ -49,8 +49,8 @@ export class DocxWriter {
     const numberingId = numbering.length ? nextId(relSeq) : undefined;
     const customTab = document.defaultTabStopTwip != null && document.defaultTabStopTwip !== 720;
     const settingsId =
-      document.evenAndOddHeaders || document.adjustLineHeightInTable || document.trackRevisions || customTab ||
-        document.characterSpacingControl !== undefined
+      document.evenAndOddHeaders || document.mirrorMargins || document.gutterAtTop || document.adjustLineHeightInTable || document.trackRevisions || customTab ||
+        document.characterSpacingControl !== undefined || document.compatibilitySettings.length > 0 || document.decimalSymbol !== undefined
         ? nextId(relSeq) : undefined;
     const commentsId = document.comments.length ? nextId(relSeq) : undefined;
     const footnotesId = document.footnotes.length ? nextId(relSeq) : undefined;
@@ -83,7 +83,7 @@ export class DocxWriter {
     const pack = new DocxPackage();
     pack.setXml(
       "[Content_Types].xml",
-      this.contentTypes(bands, bodyAssets.images, !!numberingId, !!settingsId, !!commentsId, !!footnotesId, !!endnotesId, !!citationsId),
+      this.contentTypes(bands, bodyAssets, !!numberingId, !!settingsId, !!commentsId, !!footnotesId, !!endnotesId, !!citationsId),
     );
     pack.setXml("_rels/.rels", rootRelsXml());
     pack.setXml("word/document.xml", wrapDocumentXml(body, this.sectPr(document.lastSection(), tail)));
@@ -126,9 +126,9 @@ export class DocxWriter {
       if (part.assets.rels.length) {
         pack.setXml(relsPath(part.path), relsXml(part.assets.rels));
       }
-      this.putImages(pack, part.assets.images);
+      this.putAssets(pack, part.assets);
     }
-    this.putImages(pack, bodyAssets.images);
+    this.putAssets(pack, bodyAssets);
     return pack.generate();
   }
 
@@ -178,11 +178,13 @@ export class DocxWriter {
     const left = section?.leftMarginPx != null ? pxToTwip(section.leftMarginPx) : 1440;
     const header = section?.headerFromEdgePx != null ? pxToTwip(section.headerFromEdgePx) : 720;
     const footer = section?.footerFromEdgePx != null ? pxToTwip(section.footerFromEdgePx) : 720;
+    const gutter = pxToTwip(section?.gutterPx ?? 0);
+    const rtlGutter = section?.rtlGutter ? "<w:rtlGutter/>" : "";
     const title = section?.titlePg ? "<w:titlePg/>" : "";
     const grid = this.docGrid(section);
     const breakType = section?.breakType && section.breakType !== "nextPage" ? `<w:type w:val="${section.breakType}"/>` : "";
     const numbering = pageNumTypeXml(section);
-    return `<w:sectPr>${refs}${breakType}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${header}" w:footer="${footer}"/>${numbering}${title}${grid}</w:sectPr>`;
+    return `<w:sectPr>${refs}${breakType}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${header}" w:footer="${footer}" w:gutter="${gutter}"/>${numbering}${title}${rtlGutter}${grid}</w:sectPr>`;
   }
 
   private docGrid(section: Section | undefined): string {
@@ -240,7 +242,7 @@ export class DocxWriter {
 
   private contentTypes(
     bands: StoryPart[],
-    images: WrittenImage[],
+    bodyAssets: PartAssets,
     numbering: boolean,
     settings: boolean,
     comments: boolean,
@@ -252,11 +254,9 @@ export class DocxWriter {
       ["rels", "application/vnd.openxmlformats-package.relationships+xml"],
       ["xml", "application/xml"],
     ]);
-    for (const image of images) {
-      defaults.set(image.ext, imageContentType(image.ext));
-    }
-    for (const part of bands) {
-      for (const image of part.assets.images) {
+    const assets = new Set([bodyAssets, ...bands.map((part) => part.assets)]);
+    for (const part of assets) {
+      for (const image of part.images) {
         defaults.set(image.ext, imageContentType(image.ext));
       }
     }
@@ -267,6 +267,11 @@ export class DocxWriter {
       `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`,
       `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`,
     ];
+    for (const part of assets) {
+      for (const object of part.objects) {
+        overrides.push(`<Override PartName="/${object.path}" ContentType="${escapeXml(object.contentType)}"/>`);
+      }
+    }
     if (numbering) {
       overrides.push(
         `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>`,
@@ -387,19 +392,27 @@ export class DocxWriter {
       defaultTabStopTwip != null && defaultTabStopTwip !== 720
         ? `<w:defaultTabStop w:val="${Math.round(defaultTabStopTwip)}"/>`
         : "";
+    const compat = [
+      adjustLineHeightInTable ? "<w:adjustLineHeightInTable/>" : "",
+      ...document.compatibilitySettings.map(({ name, uri, value }) =>
+        `<w:compatSetting w:name="${escapeXml(name)}" w:uri="${escapeXml(uri)}" w:val="${escapeXml(value)}"/>`),
+    ].join("");
     const flags = [
+      document.mirrorMargins ? "<w:mirrorMargins/>" : "",
+      document.gutterAtTop ? "<w:gutterAtTop/>" : "",
       trackRevisions ? "<w:trackRevisions/>" : "",
       tab,
       evenAndOddHeaders ? "<w:evenAndOddHeaders/>" : "",
       characterSpacingControl ? `<w:characterSpacingControl w:val="${characterSpacingControl}"/>` : "",
-      adjustLineHeightInTable ? "<w:adjustLineHeightInTable/>" : "",
+      compat ? `<w:compat>${compat}</w:compat>` : "",
+      document.decimalSymbol ? `<w:decimalSymbol w:val="${escapeXml(document.decimalSymbol)}"/>` : "",
     ].join("");
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}">${flags}</w:settings>`;
   }
 
-  private putImages(pack: DocxPackage, images: WrittenImage[]): void {
-    for (const image of images) {
-      pack.setMedia(image.path, image.base64);
+  private putAssets(pack: DocxPackage, assets: PartAssets): void {
+    for (const entry of [...assets.images, ...assets.objects]) {
+      pack.setMedia(entry.path, entry.base64);
     }
   }
 }

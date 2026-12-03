@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { InsertCommand } from "../../src/edit/InsertCommand";
 import { drawingFromSize } from "../../src/edit/PictureFile";
 import { removeSolidBackground } from "../../src/edit/PicturePixels";
+import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
+import { parseXml } from "../../src/io/docx/ooxml/XmlQuery";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { Block } from "../../src/model/block/Block";
 import { Paragraph } from "../../src/model/block/Paragraph";
@@ -169,6 +171,61 @@ function mountApp() {
 }
 
 describe("图片工具", () => {
+  it("内嵌 Visio 预览支持拖动、缩放和旋转，并随 DOCX 保留原对象", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+    const original = "b3JpZ2luYWwgVmlzaW8gZGlhZ3JhbQ==";
+    const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const pack = DocxPackage.fromParts({
+      texts: {
+        "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+          xmlns:r="${rel}" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:v="urn:schemas-microsoft-com:vml">
+          <w:body><w:p><w:r><w:object>
+          <v:shape id="_x0000_i1" o:ole="" style="width:120pt;height:75pt"><v:imagedata r:id="rId7"/></v:shape>
+          <o:OLEObject Type="Embed" ProgID="Visio.Drawing.11" ShapeID="_x0000_i1" r:id="rId8"/>
+          </w:object></w:r></w:p><w:p><w:r><w:t>图题</w:t></w:r></w:p></w:body>
+        </w:document>`,
+        "word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId7" Type="${rel}/image" Target="media/preview.png"/>
+          <Relationship Id="rId8" Type="${rel}/oleObject" Target="embeddings/original.vsd"/>
+        </Relationships>`,
+      },
+      media: { "word/media/preview.png": png, "word/embeddings/original.vsd": original },
+    });
+    const app = mountApp();
+    try {
+      const reader = new DocxReader();
+      app.workspace.load(await reader.read(await pack.generate()));
+      const box = app.workspace.hitTester.pictures(app.workspace.hitContext())[0];
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      app.drag(x, y, 0, 0);
+      expect(app.workspace.selectedPicture()?.drawing).toBe(box.drawing);
+      app.drag(x, y, 45, 30);
+      expect(box.drawing.position).toBe("anchor");
+      const moved = app.workspace.selectedPicture()!;
+      expect(moved.x).toBeCloseTo(box.x + 45);
+      expect(moved.y).toBeCloseTo(box.y + 30);
+      app.workspace.applyPictureSize(120, 75, true);
+      app.workspace.applyRotate("rotate90");
+
+      const bytes = await app.workspace.exportDocx();
+      const archive = await DocxPackage.open(bytes);
+      const xml = parseXml(archive.xml("word/document.xml")!);
+      expect(xml.getElementsByTagName("mc:AlternateContent")).toHaveLength(1);
+      expect(xml.getElementsByTagName("o:OLEObject")).toHaveLength(1);
+      expect(xml.getElementsByTagName("w:object")[0].getAttribute("xmlns:o")).toBe("urn:schemas-microsoft-com:office:office");
+      const reopened = await reader.read(bytes);
+      const restored = reopened.paragraphs.toArray().flatMap((p) => p.blocks).find((block) => block.drawing)?.drawing;
+      expect(restored).toMatchObject({
+        width: 120, height: 75, rotation: 90, position: "anchor",
+        anchorSet: { leftFrom: "page", topFrom: "page", left: box.drawing.anchorSet?.left, top: box.drawing.anchorSet?.top },
+        embeddedPicture: { base64: original, previewSource: `data:image/png;base64,${png}` },
+      });
+    } finally {
+      app.dispose();
+    }
+  });
+
   it("应用比例裁剪、透明度、图片样式和替代文字，并保留 DOCX 往返", async () => {
     const app = mountApp();
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";

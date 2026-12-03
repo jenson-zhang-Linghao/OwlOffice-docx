@@ -1,13 +1,15 @@
+import { flagOn } from "../../../../model/style/ParagraphAttrs";
 import type { SectionBreak } from "../../../../model/document/PageLabel";
 import { parseNumber, twipToPx } from "../../../../shared/units";
 import type { Section } from "../../../../model/document/Section";
+import { readTwips } from "../../ooxml/OoxmlUnits";
 import { attr, first } from "../../ooxml/XmlQuery";
 
 export class SectionPropertiesParser {
   apply(sectPr: Element, section: Section): void {
     const size = first(sectPr, "w:pgSz");
-    const width = parseNumber(attr(size, "w:w"));
-    const height = parseNumber(attr(size, "w:h"));
+    const width = readTwips(attr(size, "w:w"));
+    const height = readTwips(attr(size, "w:h"));
     if (width != null) {
       section.pageWidthPx = twipToPx(width);
     }
@@ -16,12 +18,12 @@ export class SectionPropertiesParser {
     }
 
     const margin = first(sectPr, "w:pgMar");
-    const left = parseNumber(attr(margin, "w:left"));
-    const right = parseNumber(attr(margin, "w:right"));
-    const top = parseNumber(attr(margin, "w:top"));
-    const bottom = parseNumber(attr(margin, "w:bottom"));
-    const header = parseNumber(attr(margin, "w:header"));
-    const footer = parseNumber(attr(margin, "w:footer"));
+    const left = readTwips(attr(margin, "w:left"));
+    const right = readTwips(attr(margin, "w:right"));
+    const top = readTwips(attr(margin, "w:top"));
+    const bottom = readTwips(attr(margin, "w:bottom"));
+    const header = readTwips(attr(margin, "w:header"));
+    const footer = readTwips(attr(margin, "w:footer"));
     if (left != null) {
       section.leftMarginPx = twipToPx(left);
     }
@@ -41,6 +43,11 @@ export class SectionPropertiesParser {
       section.footerFromEdgePx = twipToPx(footer);
     }
 
+    const gutter = readTwips(attr(margin, "w:gutter"));
+    if (gutter != null && gutter >= 0) section.gutterPx = twipToPx(gutter);
+    const rtlGutter = first(sectPr, "w:rtlGutter");
+    section.rtlGutter = !!rtlGutter && flagOn(attr(rtlGutter, "w:val") ?? "1");
+
     const titlePg = first(sectPr, "w:titlePg");
     if (titlePg) {
       const value = attr(titlePg, "w:val");
@@ -57,7 +64,7 @@ export class SectionPropertiesParser {
 
     const grid = first(sectPr, "w:docGrid");
     section.docGridType = attr(grid, "w:type");
-    const pitch = parseNumber(attr(grid, "w:linePitch"));
+    const pitch = readTwips(attr(grid, "w:linePitch"));
     if (pitch != null && pitch > 0) {
       section.linePitchPx = twipToPx(pitch);
     }

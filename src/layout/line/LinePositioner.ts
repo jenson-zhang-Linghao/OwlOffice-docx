@@ -9,9 +9,11 @@ const DEFAULT_TAB_PX = 48;
 
 export class LinePositioner {
   private defaultTabPx = DEFAULT_TAB_PX;
+  private decimalSymbol = ".";
 
-  setDefaultTab(px?: number): void {
+  setDefaultTab(px?: number, decimalSymbol?: string): void {
     this.defaultTabPx = px != null && px > 0 ? px : DEFAULT_TAB_PX;
+    this.decimalSymbol = decimalSymbol || ".";
   }
 
   place(line: Line, contentWidth: number): void {
@@ -89,13 +91,17 @@ export class LinePositioner {
       while (end < nodes.length && nodes[end].data.char !== "\t" && !nodes[end].data.isEnterChar()) {
         end += 1;
       }
+      const stop = this.nextStop(x, stops, contentWidth);
       let runWidth = 0;
+      let beforeDecimal: number | undefined;
       for (let cursor = index + 1; cursor < end; cursor += 1) {
+        if (beforeDecimal === undefined && nodes[cursor].data.char === this.decimalSymbol) beforeDecimal = runWidth;
         runWidth += nodes[cursor].data.kernedWidth;
       }
-      const stop = this.nextStop(x, stops, contentWidth);
       let start = stop.pos;
-      if (stop.val === "right" || stop.val === "decimal") {
+      if (stop.val === "decimal") {
+        start = stop.pos - (beforeDecimal ?? runWidth);
+      } else if (stop.val === "right") {
         start = stop.pos - runWidth;
       } else if (stop.val === "center") {
         start = stop.pos - runWidth / 2;
@@ -202,7 +208,7 @@ export class LinePositioner {
 
   private nextStop(x: number, stops: TabStop[], contentWidth: number): { pos: number; val: TabStop["val"] } {
     for (const stop of stops) {
-      if (stop.posPx > x + 0.5) {
+      if (stop.val !== "clear" && stop.posPx > x + 0.5) {
         return { pos: stop.posPx, val: stop.val };
       }
     }

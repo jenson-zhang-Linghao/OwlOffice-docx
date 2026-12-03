@@ -1,6 +1,7 @@
 import { Document } from "../../../model/document/Document";
 import { HeaderFooterResolver } from "../../../layout/page/HeaderFooterResolver";
 import { DocxPackage } from "../ooxml/DocxPackage";
+import { relsPathFor } from "../ooxml/PartPath";
 import { readCitationParts } from "../ooxml/CitationParts";
 import { CorePropsParser } from "./CorePropsParser";
 import { DocumentParser } from "./DocumentParser";
@@ -11,6 +12,7 @@ import { RelationshipParser } from "./RelationshipParser";
 import { StoryParser } from "./story/StoryParser";
 import { ReviewParser } from "./review/ReviewParser";
 import { numberNotes } from "../../../model/review/Review";
+import { ThemeFonts } from "./ThemeFonts";
 import { SettingsParser } from "./SettingsParser";
 import { StyleParser } from "./StyleParser";
 
@@ -28,32 +30,41 @@ export class DocxReader {
   }
 
   readPackage(pack: DocxPackage): Document {
-    const ctx = new ParseContext(pack);
-    ctx.relationships = this.relationships.parse(pack.xml("word/_rels/document.xml.rels"));
-    ctx.styles = this.styles.parse(pack.xml("word/styles.xml"), pack.has("word/theme/theme1.xml"));
-    ctx.applyDefaults = true;
-    ctx.numbering = this.numbering.parse(pack.xml("word/numbering.xml"));
-    ctx.storyParser = this.story;
-
-    const documentXml = pack.xml("word/document.xml");
+    const root = this.relationships.parse(pack.xml("_rels/.rels"));
+    const mainPath = root.byType.get("officeDocument") ?? "word/document.xml";
+    const documentXml = pack.xml(mainPath);
     if (!documentXml) {
-      throw new Error("docx 缺少 word/document.xml");
+      throw new Error(`docx 缺少正文部件 ${mainPath}`);
     }
+    const relationships = this.relationships.parse(pack.xml(relsPathFor(mainPath)), mainPath);
+    const part = (type: string, fallback = `word/${type}.xml`) => relationships.byType.get(type) ?? fallback;
+    const ctx = new ParseContext(pack, mainPath);
+    ctx.relationships = relationships.byId;
+    const settings = this.settings.parse(pack.xml(part("settings")));
+    const themeXml = pack.xml(part("theme", "word/theme/theme1.xml"));
+    ctx.themeFonts = themeXml ? new ThemeFonts(themeXml, settings.themeFontLanguage) : undefined;
+    ctx.styles = this.styles.parse(pack.xml(part("styles")), ctx.themeFonts);
+    ctx.applyDefaults = true;
+    ctx.numbering = this.numbering.parse(pack.xml(part("numbering")));
+    ctx.storyParser = this.story;
     const document = this.documents.parse(documentXml, ctx);
-    const settings = this.settings.parse(pack.xml("word/settings.xml"));
     document.adjustLineHeightInTable = settings.adjustLineHeightInTable;
+    document.compatibilitySettings = settings.compatibilitySettings ?? [];
     document.evenAndOddHeaders = settings.evenAndOddHeaders;
+    document.mirrorMargins = settings.mirrorMargins ?? false;
+    document.gutterAtTop = settings.gutterAtTop ?? false;
     document.trackRevisions = settings.trackRevisions;
     document.defaultTabStopTwip = settings.defaultTabStopTwip;
+    document.decimalSymbol = settings.decimalSymbol;
     document.characterSpacingControl = settings.characterSpacingControl;
-    document.props = new CorePropsParser().parse(pack.xml("docProps/core.xml"));
+    document.props = new CorePropsParser().parse(pack.xml(root.byType.get("core-properties") ?? "docProps/core.xml"));
     const citations = readCitationParts(pack);
     document.citationStyle = citations.style;
     document.citationSources = citations.sources;
     const review = new ReviewParser();
-    document.comments = review.comments(pack.xml("word/comments.xml"));
-    document.footnotes = review.notes(pack.xml("word/footnotes.xml"), "footnote");
-    document.endnotes = review.notes(pack.xml("word/endnotes.xml"), "endnote");
+    document.comments = review.comments(pack.xml(part("comments")));
+    document.footnotes = review.notes(pack.xml(part("footnotes")), "footnote");
+    document.endnotes = review.notes(pack.xml(part("endnotes")), "endnote");
     numberNotes(document);
     HeaderFooterResolver.inherit(document);
     return document;

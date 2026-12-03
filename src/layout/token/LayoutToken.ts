@@ -1,5 +1,6 @@
 import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
+import { isClosePunChar } from "../classify/CharClass";
 
 export type TokenKind =
   | "cjk"
@@ -38,22 +39,28 @@ export class LayoutToken {
   }
 }
 
-/** 把 glueNext 串起来的宽度算进去，这样括号、连字符、字母和数字不会拆到行的两侧。 */
-export function gluedWidth(tokens: LayoutToken[], index: number): number {
-  const token = tokens[index];
-  if (!token) {
-    return 0;
-  }
-  let width = token.width;
+/** 将必须同侧的标记作为一个断行候选。 */
+export function gluedLastIndex(tokens: LayoutToken[], index: number, keepClosing = false): number {
   let cursor = index;
   for (let hop = 0; hop < 3; hop += 1) {
     const current = tokens[cursor];
     const next = tokens[cursor + 1];
-    if (!current?.glueNext || !next || next.kind === "break" || next.kind === "page" || next.kind === "table") {
+    if (!current || !next || next.kind === "break" || next.kind === "page" || next.kind === "table") {
       break;
     }
-    width += next.width;
+    const closing = keepClosing && next.kind === "punct" && isClosePunChar(next.start.data.char);
+    if (!current.glueNext && !closing) {
+      break;
+    }
     cursor += 1;
+  }
+  return cursor;
+}
+
+export function gluedWidth(tokens: LayoutToken[], index: number, last = gluedLastIndex(tokens, index)): number {
+  let width = 0;
+  for (let i = index; i <= last; i += 1) {
+    width += tokens[i]?.width ?? 0;
   }
   return width;
 }

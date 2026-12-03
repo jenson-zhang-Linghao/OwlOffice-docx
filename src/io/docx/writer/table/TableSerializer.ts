@@ -55,8 +55,14 @@ export class TableSerializer {
 
   private rowXml(table: Table, rowIndex: number, widths: number[]): string {
     const cells: string[] = [];
-    let col = 0;
-    while (col < widths.length) {
+    const row = table.rows[rowIndex];
+    let leading = 0;
+    let trailing = 0;
+    while (leading < Math.min(row?.gridBefore ?? 0, widths.length) && !this.coverAt(table, rowIndex, leading)) leading += 1;
+    while (trailing < Math.min(row?.gridAfter ?? 0, widths.length - leading)
+      && !this.coverAt(table, rowIndex, widths.length - trailing - 1)) trailing += 1;
+    let col = leading;
+    while (col < widths.length - trailing) {
       const cover = this.coverAt(table, rowIndex, col);
       if (cover) {
         if (cover.colIndex === col) {
@@ -70,7 +76,9 @@ export class TableSerializer {
       cells.push(this.emptyCell(widths[col] ?? 0));
       col += 1;
     }
-    return `<w:tr>${this.rowProps(table.rows[rowIndex])}${cells.join("")}</w:tr>`;
+    const margins = tableInsetsXml("w:tblCellMar", row?.cellMargin);
+    const exceptions = margins ? `<w:tblPrEx>${margins}</w:tblPrEx>` : "";
+    return `<w:tr>${exceptions}${this.rowProps(row, leading, trailing)}${cells.join("")}</w:tr>`;
   }
 
   private cellXml(cell: TableCell, widths: number[]): string {
@@ -100,22 +108,23 @@ export class TableSerializer {
     } else if (cell.rowSpan > 1) {
       parts.push(`<w:vMerge w:val="restart"/>`);
     }
+    const borders = tableBordersXml(cell.borders, "w:tcBorders");
+    if (borders) {
+      parts.push(borders);
+    }
     const fill = hexColor(cell.fill);
     if (!continued && fill) {
       parts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`);
-    }
-    if (cell.textDirection) parts.push(`<w:textDirection w:val="${cell.textDirection}"/>`);
-    if (cell.vAlign && cell.vAlign !== "top") {
-      parts.push(`<w:vAlign w:val="${escapeXml(cell.vAlign)}"/>`);
     }
     const margin = tableInsetsXml("w:tcMar", cell.margin);
     if (margin) {
       parts.push(margin);
     }
-    const borders = tableBordersXml(cell.borders, "w:tcBorders");
-    if (borders) {
-      parts.push(borders);
+    if (cell.textDirection) parts.push(`<w:textDirection w:val="${cell.textDirection}"/>`);
+    if (cell.vAlign && cell.vAlign !== "top") {
+      parts.push(`<w:vAlign w:val="${escapeXml(cell.vAlign)}"/>`);
     }
+    if (cell.hideMark) parts.push("<w:hideMark/>");
     return `<w:tcPr>${parts.join("")}</w:tcPr>`;
   }
 
@@ -167,11 +176,17 @@ export class TableSerializer {
     return total;
   }
 
-  private rowProps(row: TableRow | undefined): string {
+  private rowProps(row: TableRow | undefined, leading: number, trailing: number): string {
     if (!row) {
       return "";
     }
     const parts: string[] = [];
+    if (leading) {
+      parts.push(`<w:gridBefore w:val="${leading}"/>`, this.widthXml("w:wBefore", row.widthBefore));
+    }
+    if (trailing) {
+      parts.push(`<w:gridAfter w:val="${trailing}"/>`, this.widthXml("w:wAfter", row.widthAfter));
+    }
     if (row.keepOnPage) parts.push("<w:cantSplit/>");
     if ((row.heightRule === "atLeast" || row.heightRule === "exact") && row.height > 0) {
       parts.push(`<w:trHeight w:val="${pxToTwip(row.height)}" w:hRule="${row.heightRule}"/>`);
@@ -191,15 +206,15 @@ export class TableSerializer {
     return this.widthXml("w:tblInd", table.indent);
   }
 
-  private widthXml(tag: string, length: TableLength | undefined, dxaFallback?: number): string {
+  private widthXml(tag: string, length: TableLength | undefined, fallbackTwip?: number): string {
     if (!length || length.type === "auto") {
       if (length?.type === "auto") {
         return `<${tag} w:w="0" w:type="auto"/>`;
       }
-      if (dxaFallback == null) {
+      if (fallbackTwip == null) {
         return "";
       }
-      return `<${tag} w:w="${this.twip(dxaFallback)}" w:type="dxa"/>`;
+      return `<${tag} w:w="${fallbackTwip}" w:type="dxa"/>`;
     }
     if (length.type === "pct") {
       return `<${tag} w:w="${Math.round(length.value * 50)}" w:type="pct"/>`;
@@ -208,7 +223,7 @@ export class TableSerializer {
   }
 
   private twip(px: number): number {
-    return Math.max(0, Math.round(px * 15));
+    return Math.max(0, pxToTwip(px));
   }
 }
 
@@ -235,12 +250,17 @@ export function tableBordersXml(
 
 export function tableInsetsXml(
   tag: "w:tblCellMar" | "w:tcMar",
-  insets: TableInsets | undefined,
+  insets: Partial<TableInsets> | undefined,
 ): string {
   if (!insets) {
     return "";
   }
-  const side = (name: string, px: number) =>
-    `<${name} w:w="${Math.max(0, Math.round(px * 15))}" w:type="dxa"/>`;
-  return `<${tag}>${side("w:top", insets.top)}${side("w:left", insets.left)}${side("w:bottom", insets.bottom)}${side("w:right", insets.right)}</${tag}>`;
+  const parts: string[] = [];
+  for (const side of ["top", "left", "bottom", "right"] as const) {
+    const px = insets[side];
+    if (px !== undefined) {
+      parts.push(`<w:${side} w:w="${Math.max(0, pxToTwip(px))}" w:type="dxa"/>`);
+    }
+  }
+  return parts.length ? `<${tag}>${parts.join("")}</${tag}>` : "";
 }

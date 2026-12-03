@@ -24,6 +24,7 @@ function stubCanvas2d() {
     translate() {},
     rotate() {},
     setTransform() {},
+    getTransform() { return new DOMMatrix(); },
     clearRect() {},
     fillRect() {},
     strokeRect() {},
@@ -801,6 +802,9 @@ describe("Workspace 整表选择与操作", () => {
     workspace.insertTable(3, 2);
     const table = workspace.bodyDocument()!.paragraphs.toArray().find((p) => p.table)!.table!;
     const cell = table.rows[0].cells[0];
+    const row = table.rows[0];
+    row.cellMargin = { left: 24 };
+    cell.margin = { right: 12 };
     workspace.selection.collapse(new CaretPos({ slot: "cell", cell }, cell.document.words.head, false));
     const ribbon = new Ribbon(ribbonHost, {
       formatState: () => workspace.formatState(""),
@@ -849,6 +853,14 @@ describe("Workspace 整表选择与操作", () => {
       button('[data-table-more] [data-table-tool="margins"]').click();
       expect(table.cellMargin?.left).toBeCloseTo(0.5 * 96 / 2.54);
       expect(more.getAttribute("aria-expanded")).toBe("false");
+      expect(row.cellMargin).toBeUndefined();
+      expect(cell.margin).toBeUndefined();
+      expect(workspace.history.undo()).toBe(true);
+      expect(row.cellMargin).toEqual({ left: 24 });
+      expect(cell.margin).toEqual({ right: 12 });
+      expect(workspace.history.redo()).toBe(true);
+      expect(row.cellMargin).toBeUndefined();
+      expect(cell.margin).toBeUndefined();
 
       button("[data-table-tool=repeat-header]").click();
       expect(table.rows.map((row) => row.header)).toEqual([true, false, false]);
@@ -1014,6 +1026,80 @@ describe("Workspace 整表选择与操作", () => {
       });
       workspace.history.undo();
       expect(direction.textDirection).toBeUndefined();
+    } finally {
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("固定居中表超出正文边界后仍可点击首片和续页，并保存原有行规则", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const scroll = host.querySelector<HTMLElement>(".ho-word-scroll")!;
+    Object.defineProperties(scroll, { clientWidth: { value: 900 }, clientHeight: { value: 650 } });
+    scroll.getBoundingClientRect = () => DOMRect.fromRect({ width: 900, height: 650 });
+    try {
+      const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body><w:tbl>
+          <w:tblPr><w:tblW w:w="0" w:type="auto"/><w:jc w:val="center"/><w:tblLayout w:type="fixed"/></w:tblPr>
+          <w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="4800"/></w:tblGrid>
+          <w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="800" w:hRule="exact"/></w:trPr>
+            <w:tc><w:p><w:r><w:t>标题</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>内容</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:tcPr><w:vAlign w:val="center"/></w:tcPr><w:p><w:r><w:t>名称</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:pPr><w:spacing w:line="560" w:lineRule="exact"/></w:pPr>
+              <w:r><w:t>第一行</w:t></w:r>${"<w:r><w:br/></w:r><w:r><w:t>续行</w:t></w:r>".repeat(7)}
+            </w:p></w:tc>
+          </w:tr>
+        </w:tbl><w:sectPr><w:pgSz w:w="9000" w:h="5400"/>
+          <w:pgMar w:top="600" w:bottom="705" w:left="1800" w:right="1800"/>
+        </w:sectPr></w:body></w:document>`;
+      const reader = new DocxReader();
+      const doc = reader.readPackage(DocxPackage.fromParts({ texts: { "word/document.xml": xml } }));
+      workspace.load(doc);
+      const table = doc.paragraphs.head!.data.table!;
+      const [label, text] = table.rows[1].cells;
+      const hit = workspace.hitTester;
+      const context = workspace.hitContext();
+      const { origins, pageSetup } = context;
+      const bodyLines = context.body?.lines;
+      expect(origins.length).toBeGreaterThan(1);
+      const box = hit.cellBoxes(label, context)[0];
+      const bodyLeft = origins[0].x + pageSetup.contentLeft();
+      const bottom = box.visibleY! + box.visibleHeight!;
+      const labelBox = hit.wordBox(new CaretPos({ slot: "cell", cell: label }, label.document.words.head, false), context)!;
+      expect(box.x).toBeCloseTo(bodyLeft - 40);
+      expect(table.columnWidths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(440);
+      expect(pageSetup.leftMargin).toBe(120);
+      expect(origins[0].y + pageSetup.contentBottom() - bottom).toBeGreaterThan(5);
+      expect(labelBox.y + labelBox.height / 2).toBeCloseTo(box.visibleY! + box.visibleHeight! / 2, 0);
+
+      const edit = (cell: typeof label, x: number, y: number, chars: string) => {
+        const pointer = workspace.viewport.worldToCss(x, y);
+        const caret = workspace.hitClient(pointer.x, pointer.y);
+        expect(caret?.story).toEqual({ slot: "cell", cell });
+        workspace.selection.collapse(caret!);
+        workspace.history.do(new InsertCommand(workspace, chars));
+      };
+      edit(label, bodyLeft - 12, labelBox.y + labelBox.height / 2, "首片");
+      const editedContext = workspace.hitContext();
+      expect(editedContext.body?.lines).toBe(bodyLines);
+      expect(editedContext.origins.length).toBeGreaterThan(1);
+      const next = hit.cellBoxes(text, editedContext).find((part) => part.visibleY! >= editedContext.origins[1].y);
+      expect(next).toBeDefined();
+      edit(text, next!.x + 10, next!.visibleY! + 15, "续页");
+
+      const saved = await reader.read(await workspace.exportDocx());
+      const reopened = saved.paragraphs.head!.data.table!;
+      expect(reopened.layout).toBe("fixed");
+      expect(reopened.width).toEqual({ type: "auto", value: 0 });
+      expect(reopened.rows[0]).toMatchObject({ heightRule: "exact", keepOnPage: true });
+      expect(reopened.rows[1].cells[0].document.paragraphText().join("")).toContain("首片");
+      expect(reopened.rows[1].cells[1].document.paragraphText().join("")).toContain("续页");
     } finally {
       workspace.dispose();
       host.remove();

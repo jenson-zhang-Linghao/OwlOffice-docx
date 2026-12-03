@@ -12,6 +12,7 @@ export interface TablePageSlice {
 
 type Band = { top: number; bottom: number };
 const EPS = 0.01;
+const CUT_BORDER_SPACE = 1;
 
 /** 优先整行分页。必须切开一行时，退到可见文字之间的最近断点。 */
 export function paginateTableRows(table: Table, startY: number, pageHeight: number, firstPage?: number): { slices: TablePageSlice[]; y: number } {
@@ -21,8 +22,10 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
   const headerHeight = offsets[headerCount] ?? 0;
   const page = Math.max(1, pageHeight);
   const slices: TablePageSlice[] = [];
+  const splitTextRows = !table.anchorType;
   const total = offsets.at(-1)!;
   let bands: Band[] | undefined;
+  const textBands = () => bands ??= breakBands(table, offsets, total);
   let row = 0;
   let source = 0;
   let y = startY;
@@ -40,7 +43,8 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
     const prefix = atTop ? header : 0;
     const rowLeft = offsets[row + 1] - source;
     const clipTop = source - offsets[row];
-    if (clipTop <= EPS && !atTop && rowLeft <= page - header + EPS && rowLeft > room + EPS) {
+    if (clipTop <= EPS && !atTop && rowLeft <= page - header + EPS && rowLeft > room + EPS
+      && (!splitTextRows || table.rows[row]?.keepOnPage || !canSplitBefore(textBands(), source, source + room))) {
       y += room;
       continue;
     }
@@ -50,24 +54,26 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
     while (next < heights.length && offsets[next + 1] <= limit + EPS) {
       next += 1;
     }
-    const ideal = next > row ? Math.min(offsets[next], limit) : Math.min(offsets[row + 1], limit);
+    const splitNext = splitTextRows && next < heights.length && !table.rows[next]?.keepOnPage
+      && canSplitBefore(textBands(), offsets[next], limit);
+    const ideal = splitNext ? limit - CUT_BORDER_SPACE
+      : next > row ? Math.min(offsets[next], limit) : Math.min(offsets[row + 1], limit);
     if (ideal <= source + EPS) {
       y += room;
       continue;
     }
     let end = ideal;
     if (ideal < total - EPS) {
-      bands ??= breakBands(table, offsets, total);
-      const safe = safeBreak(bands, ideal);
+      const safe = safeBreak(textBands(), ideal);
       if (safe > source + EPS) {
         end = safe;
-        let cutRow = Math.max(row, next - 1);
+        let cutRow = Math.max(row, next);
         while (cutRow > row && offsets[cutRow] >= end - EPS) {
           cutRow -= 1;
         }
         if (table.rows[cutRow]?.keepOnPage && offsets[cutRow] >= source - EPS && heights[cutRow] <= page - header + EPS
           && end < offsets[cutRow + 1] - EPS) {
-          const beforeRow = safeBreak(bands, offsets[cutRow]);
+          const beforeRow = safeBreak(textBands(), offsets[cutRow]);
           if (beforeRow > source + EPS) {
             end = beforeRow;
           } else if (!atTop) {
@@ -86,7 +92,7 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
       row += 1;
     }
     const partial = row < heights.length && end > offsets[row] + EPS;
-    const sliceBands = partial && !table.anchorType ? bands : undefined;
+    const sliceBands = partial && splitTextRows ? textBands() : undefined;
     const complete = sliceBands && lastCompleteBand(sliceBands, end);
     const previous = slices.at(-1);
     const followsBodyRow = previous && from > headerCount && previous.to === from && previous.top >= y + room - page - EPS;
@@ -176,6 +182,11 @@ function collectBands(table: Table, offsets: number[], tableTop: number, visible
       }
     }
   }
+}
+
+function canSplitBefore(bands: Band[], rowTop: number, limit: number): boolean {
+  return limit - CUT_BORDER_SPACE > rowTop + EPS
+    && (lastCompleteBand(bands, limit - CUT_BORDER_SPACE)?.bottom ?? 0) > rowTop + EPS;
 }
 
 function lastCompleteBand(bands: Band[], limit: number): Band | undefined {

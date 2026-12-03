@@ -17,7 +17,7 @@ import { TokenBuilder } from "./token/TokenBuilder";
 import { assignTocPages } from "../model/toc/Toc";
 import { AnchorLayout } from "./anchor/AnchorLayout";
 
-type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "linePitchPx" | "paginate" | "characterSpacingControl">;
+type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "leftMargin" | "pageWidth" | "linePitchPx" | "paginate" | "characterSpacingControl" | "defaultTabStopTwip" | "decimalSymbol">;
 
 export class StoryLayout {
   // 首次打开和文本编辑由不同的排版实例处理，复用条件跟随已经发布的行数组。
@@ -30,11 +30,9 @@ export class StoryLayout {
   private readonly anchors = new AnchorLayout();
 
   layout(document: Document, constraints: LayoutConstraints): Line[] {
-    if (document.characterSpacingControl !== undefined && document.characterSpacingControl !== constraints.characterSpacingControl) {
-      constraints = { ...constraints, characterSpacingControl: document.characterSpacingControl };
-    }
+    constraints = this.withDocumentSettings(document, constraints);
     this.breaker.setGridPitch(constraints.linePitchPx);
-    this.breaker.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? 720));
+    this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
     this.measure.run(document, constraints.measurer, constraints.characterSpacingControl);
     this.mix.apply(document);
     const tokens = this.tokens.build(document.words.head);
@@ -45,7 +43,7 @@ export class StoryLayout {
       }
     }
 
-    return this.place(document, this.breaker.break(tokens, constraints.contentWidth), constraints);
+    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints)), constraints);
   }
 
   reflow(
@@ -55,18 +53,17 @@ export class StoryLayout {
     previous?: Line[],
     textAnchor?: LinkedNode<Word>,
   ): Line[] {
-    if (document.characterSpacingControl !== undefined && document.characterSpacingControl !== constraints.characterSpacingControl) {
-      constraints = { ...constraints, characterSpacingControl: document.characterSpacingControl };
-    }
+    constraints = this.withDocumentSettings(document, constraints);
     this.breaker.setGridPitch(constraints.linePitchPx);
-    this.breaker.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? 720));
+    this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
     const unique = [...new Set(dirty)];
     const edited = unique.length === 1 && unique[0] === textAnchor?.data.paragraph ? unique[0] : undefined;
     let updated: Line[] | undefined;
     const geometry = previous && StoryLayout.unwrappedLayouts.get(previous);
     if (edited && textAnchor && previous && geometry &&
       geometry.contentWidth === constraints.contentWidth && geometry.contentHeight === constraints.contentHeight &&
-      geometry.characterSpacingControl === constraints.characterSpacingControl &&
+      geometry.leftMargin === constraints.leftMargin && geometry.pageWidth === constraints.pageWidth &&
+      this.sameTextSettings(geometry, constraints) &&
       geometry.linePitchPx === constraints.linePitchPx && geometry.paginate === constraints.paginate &&
       !edited.isTable && !edited.toc &&
       edited.blocks.every((block) => !block.drawing && !block.charType && !block.field && !block.footnoteId && !block.commentRef)
@@ -79,7 +76,7 @@ export class StoryLayout {
     }
 
     const hasWrap = document.anchors.some((anchor) => anchor.wrap !== "none" || (anchor.drawing.anchorSet?.wrapType ?? "none") !== "none");
-    if ((previous && (!geometry || geometry.characterSpacingControl !== constraints.characterSpacingControl)) || hasWrap || document.paragraphs.each((node) => node.data.isTable && node.data.hasAnchor)) {
+    if ((previous && (!geometry || !this.sameTextSettings(geometry, constraints))) || hasWrap || document.paragraphs.each((node) => node.data.isTable && node.data.hasAnchor)) {
       // 已绕排的片段不能当作普通段落行重新分页。每次从字流建立相同的定位基线。
       return this.layout(document, constraints);
     }
@@ -104,6 +101,20 @@ export class StoryLayout {
     return this.place(document, assembled, constraints);
   }
 
+  private withDocumentSettings(document: Document, constraints: LayoutConstraints): LayoutConstraints {
+    return {
+      ...constraints,
+      characterSpacingControl: document.characterSpacingControl ?? constraints.characterSpacingControl,
+      defaultTabStopTwip: document.defaultTabStopTwip ?? constraints.defaultTabStopTwip,
+      decimalSymbol: document.decimalSymbol ?? constraints.decimalSymbol,
+    };
+  }
+
+  private sameTextSettings(a: LayoutGeometry, b: LayoutConstraints): boolean {
+    return a.characterSpacingControl === b.characterSpacingControl &&
+      a.defaultTabStopTwip === b.defaultTabStopTwip && a.decimalSymbol === b.decimalSymbol;
+  }
+
   private breakParagraph(document: Document, paragraph: Paragraph, constraints: LayoutConstraints, textAnchor?: LinkedNode<Word>): Line[] {
     const first = textAnchor?.data.paragraph === paragraph
       ? paragraphStartWord(textAnchor)
@@ -112,10 +123,15 @@ export class StoryLayout {
     for (let node = first; node?.data.paragraph === paragraph; node = node.next) {
       words.push(node.data);
     }
-    this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl);
+    this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl, document.fitDocxCellPunctuation);
     this.mix.applyWords(words);
     const tokens = this.tokens.buildWhile(first, (node) => node.data.paragraph === paragraph);
-    return this.breaker.break(tokens, constraints.contentWidth);
+    return this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints));
+  }
+
+  private fitsDocxPunctuation(document: Document, constraints: LayoutConstraints): boolean {
+    const spacing = constraints.characterSpacingControl;
+    return document.fitDocxCellPunctuation && spacing !== undefined && spacing !== "doNotCompress";
   }
 
   private reusePositions(current: Line[], updated: Line[]): boolean {
@@ -148,8 +164,10 @@ export class StoryLayout {
     }
     this.layoutShapes(document, constraints);
     if (!flowed.wrapped) {
-      const { contentWidth, contentHeight, linePitchPx, paginate, characterSpacingControl } = constraints;
-      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, linePitchPx, paginate, characterSpacingControl });
+      const { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, paginate,
+        characterSpacingControl, defaultTabStopTwip, decimalSymbol } = constraints;
+      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, paginate,
+        characterSpacingControl, defaultTabStopTwip, decimalSymbol });
     }
     return flowed.lines;
   }

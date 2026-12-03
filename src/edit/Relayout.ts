@@ -4,7 +4,6 @@ import type { Paragraph } from "../model/block/Paragraph";
 import type { Table, TableCell } from "../model/table/Table";
 import type { StoryEditor } from "../editor/StoryEditor";
 import type { PageSetup } from "../render/page/PageSetup";
-import { MIN_ROW_HEIGHT } from "../layout/LayoutConstants";
 import { cellDocumentHeight, cellInsets } from "../layout/table/TableMetrics";
 import { FallbackMeasurer } from "../layout/measure/FallbackMeasurer";
 import { CanvasMeasurer } from "../layout/measure/CanvasMeasurer";
@@ -68,6 +67,7 @@ export class Relayout {
       if (!document) {
         break;
       }
+      const previousCellHeight = story.slot === "cell" ? cellDocumentHeight(document) : undefined;
       const editor = this.host.editorOf(story);
       const previous = editor?.lines;
       const lines = this.layout.reflow(document, this.constraints(story), dirty, previous, story === impact.story ? impact.textAnchor : undefined);
@@ -89,10 +89,12 @@ export class Relayout {
       if (!host) {
         break;
       }
-      const content = this.contentHeight(document);
-      if (!this.growKnownCell(host, story.cell, content)) {
+      const row = host.table.rows[story.cell.rowIndex];
+      if (row?.heightRule === "exact"
+        || (impact.structure === "none" && cellDocumentHeight(document) === previousCellHeight)) {
         break;
       }
+      // 行高由同一行的所有单元格决定，不能用刚编辑的短单元格覆盖它。
       bubbled = true;
       host.paragraph.changed = true;
       story = host.parent;
@@ -146,47 +148,17 @@ export class Relayout {
     return found;
   }
 
-  private growKnownCell(host: CellHost, cell: TableCell, contentHeight: number): boolean {
-    const spanned = Math.max(1, cell.rowSpan);
-    const start = host.table.rows[cell.rowIndex];
-    if (start?.heightRule === "exact") {
-      return false;
-    }
-    const current = this.sumRange(host.table.rowHeights, cell.rowIndex, spanned);
-    const margin = cellInsets(host.table, cell);
-    const next = Math.max(MIN_ROW_HEIGHT * spanned, contentHeight + margin.top + margin.bottom);
-    if (start?.heightRule === "atLeast" && start.height > next) {
-      return false;
-    }
-    if (next === current) {
-      return false;
-    }
-    const heights = host.table.rowHeights;
-    heights[cell.rowIndex] = (heights[cell.rowIndex] ?? MIN_ROW_HEIGHT) + (next - current);
-    return true;
-  }
-
-  private contentHeight(document: Document): number {
-    return cellDocumentHeight(document);
-  }
-
-  private sumRange(heights: number[], start: number, count: number): number {
-    let sum = 0;
-    for (let i = 0; i < count; i += 1) {
-      sum += heights[start + i] ?? 0;
-    }
-    return sum;
-  }
-
   constraints(story: StoryRef) {
     const measurer = this.measurer();
-    const { characterSpacingControl } = this.host.pageSetup;
+    const { characterSpacingControl, defaultTabStopTwip, decimalSymbol } = this.host.pageSetup;
     if (story.slot === "textbox") {
       const drawing = story.block.drawing;
       return {
         contentWidth: drawing ? textBoxGeometry(drawing).width : 80,
         contentHeight: Number.POSITIVE_INFINITY,
         characterSpacingControl,
+        defaultTabStopTwip,
+        decimalSymbol,
         measurer,
         paginate: false as const,
       };
@@ -201,6 +173,8 @@ export class Relayout {
         linePitchPx: this.host.pageSetup.adjustLineHeightInTable ? this.host.pageSetup.linePitchPx : undefined,
         adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
         characterSpacingControl,
+        defaultTabStopTwip,
+        decimalSymbol,
         measurer,
         paginate: false as const,
       };
@@ -217,6 +191,8 @@ export class Relayout {
       linePitchPx: this.host.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
       characterSpacingControl,
+      defaultTabStopTwip,
+      decimalSymbol,
       measurer,
       paginate: story.slot === "body",
     };

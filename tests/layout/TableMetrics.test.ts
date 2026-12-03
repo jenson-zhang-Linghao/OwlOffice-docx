@@ -41,6 +41,20 @@ describe("表格宽度和对齐", () => {
     expect(tableOffset(table, 400)).toBe(24);
   });
 
+  it("固定居中表保留跨进页边距的网格宽度，并以纸边为上限", () => {
+    const table = grid([200, 300]);
+    table.align = "center";
+    table.layout = "fixed";
+
+    table.columnWidths = resolveColumnWidths(table, 200, 50);
+    expect(table.columnWidths).toEqual([120, 180]);
+    expect(tableOffset(table, 200)).toBe(-50);
+    expect(resolveColumnWidths(table, 200)).toEqual([80, 120]);
+
+    table.anchorType = "relative";
+    expect(resolveColumnWidths(table, 200, 50)).toEqual([80, 120]);
+  });
+
   it("排版后居中表的行带着左边空白", () => {
     const table = grid([80]);
     table.align = "center";

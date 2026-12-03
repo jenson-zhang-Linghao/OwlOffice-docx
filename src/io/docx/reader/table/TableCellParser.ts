@@ -1,25 +1,21 @@
+import { flagOn } from "../../../../model/style/ParagraphAttrs";
 import { Document } from "../../../../model/document/Document";
 import { TableCell } from "../../../../model/table/Table";
 import { attr, first } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 import { TableBordersParser } from "./TableBordersParser";
-import { readInsets, readLength } from "./TableMetricParser";
-import { TableMergeParser } from "./TableMergeParser";
+import { readInsetOverrides, readLength } from "./TableMetricParser";
+import type { CellMerge } from "./TableMergeParser";
 
 export class TableCellParser {
-  private merges = new TableMergeParser();
   private borders = new TableBordersParser();
 
-  parse(tcNode: Element, ctx: ParseContext, rowIndex: number, colIndex: number): TableCell | null {
+  parse(tcNode: Element, ctx: ParseContext, rowIndex: number, colIndex: number, merge: CellMerge): TableCell {
     const tcPr = first(tcNode, "w:tcPr");
-    const merge = this.merges.parse(tcPr);
-    if (merge.continueRow) {
-      return null;
-    }
-
     const nested =
       ctx.storyParser?.parseRoot(tcNode, ctx, "cell") ?? new Document();
 
+    nested.fitDocxCellPunctuation = true;
     const cell = new TableCell(nested);
     cell.rowIndex = rowIndex;
     cell.colIndex = colIndex;
@@ -36,18 +32,28 @@ export class TableCellParser {
     }
     const direction = attr(first(tcPr, "w:textDirection"), "w:val");
     if (direction === "tbRl" || direction === "tbRlV") cell.textDirection = direction;
-    cell.margin = readInsets(first(tcPr, "w:tcMar"));
+    const hide = first(tcPr, "w:hideMark");
+    if (hide) {
+      cell.hideMark = flagOn(attr(hide, "w:val") ?? "1");
+      nested.hideEndCellMark = cell.hideMark;
+    }
+    cell.margin = readInsetOverrides(first(tcPr, "w:tcMar"));
     cell.width = readLength(first(tcPr, "w:tcW"));
     return cell;
   }
 
-  applyContinuedRowSpan(prevRows: { cells: TableCell[] }[], colIndex: number): void {
+  continueSpan(prevRows: { cells: TableCell[] }[], colIndex: number, colSpan: number): boolean {
     for (let i = prevRows.length - 1; i >= 0; i -= 1) {
-      const origin = prevRows[i].cells.find((cell) => cell.colIndex === colIndex);
+      const origin = prevRows[i].cells.find((cell) =>
+        cell.colIndex < colIndex + colSpan && cell.colIndex + cell.colSpan > colIndex &&
+        cell.rowIndex + cell.rowSpan >= prevRows.length,
+      );
       if (origin) {
+        if (origin.colIndex !== colIndex || origin.colSpan !== colSpan) return false;
         origin.rowSpan += 1;
-        return;
+        return true;
       }
     }
+    return false;
   }
 }

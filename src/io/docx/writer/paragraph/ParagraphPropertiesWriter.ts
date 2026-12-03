@@ -24,11 +24,11 @@ export function paragraphPropertiesXml(attrs: ParagraphAttrs, omitStyleId = fals
     parts.push(`<w:textAlignment w:val="${escapeXml(attrs.textAlignment)}"/>`);
   }
   const spacing: string[] = [];
-  pushAttr(spacing, "w:before", attrs.before);
-  pushAttr(spacing, "w:after", attrs.after);
+  pushNumber(spacing, "w:before", attrs.before == null ? undefined : Number(attrs.before));
+  pushNumber(spacing, "w:after", attrs.after == null ? undefined : Number(attrs.after));
   pushAttr(spacing, "w:beforeLines", attrs.beforeLines);
   pushAttr(spacing, "w:afterLines", attrs.afterLines);
-  pushAttr(spacing, "w:line", attrs.line);
+  pushNumber(spacing, "w:line", attrs.line == null ? undefined : Number(attrs.line));
   pushAttr(spacing, "w:lineRule", attrs.lineRule);
   pushAttr(spacing, "w:beforeAutospacing", attrs.beforeAutospacing);
   pushAttr(spacing, "w:afterAutospacing", attrs.afterAutospacing);
@@ -94,7 +94,7 @@ function indentAttributes(attrs: ParagraphAttrs): string[] {
 }
 
 function pushNumber(parts: string[], name: string, value: number | undefined): void {
-  if (value != null) {
+  if (value != null && Number.isFinite(value)) {
     parts.push(`${name}="${Math.round(value)}"`);
   }
 }

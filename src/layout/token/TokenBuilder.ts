@@ -21,6 +21,14 @@ export class TokenBuilder {
     let node = head;
     while (node && take(node)) {
       const token = this.read(node);
+      if (node.data.char === "\u2011") {
+        const previous = tokens.at(-1);
+        if (previous && previous.start.data.paragraph === node.data.paragraph &&
+            previous.kind !== "break" && previous.kind !== "page" && previous.kind !== "space") {
+          previous.glueNext = true;
+        }
+        token.glueNext = true;
+      }
       tokens.push(token);
       node = token.lastNode().next;
     }

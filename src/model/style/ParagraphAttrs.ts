@@ -4,7 +4,7 @@ import type { TitleSerial } from "./Numbering";
 export interface TabStop {
   /** 距版心左边的像素。 */
   posPx: number;
-  val: "left" | "center" | "right" | "decimal";
+  val: "left" | "center" | "right" | "decimal" | "clear";
   leader?: string;
 }
 
@@ -87,5 +87,11 @@ export function mergeParagraphAttrs(
   base: ParagraphAttrs | undefined,
   override: ParagraphAttrs | undefined,
 ): ParagraphAttrs {
-  return { ...base, ...override };
+  const attrs = { ...base, ...override };
+  if (base?.tabs && override?.tabs) {
+    const stops = new Map(base.tabs.map((stop) => [stop.posPx, stop]));
+    for (const stop of override.tabs) stops.set(stop.posPx, stop);
+    attrs.tabs = [...stops.values()].sort((a, b) => a.posPx - b.posPx);
+  }
+  return attrs;
 }

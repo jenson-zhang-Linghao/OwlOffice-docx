@@ -161,6 +161,47 @@ describe("中西文断行", () => {
 });
 
 describe("两端对齐的中西文", () => {
+  it("DOCX 单元格只收紧当前行需要的标点留白", () => {
+    const document = doc("好好好好。接着是一段文字");
+    document.fitDocxCellPunctuation = true;
+    document.characterSpacingControl = "compressPunctuation";
+    const paragraph = document.paragraphs.head!.data;
+    paragraph.attrs.textAlign = "both";
+    const engine = new StoryLayout();
+    const constraints = {
+      contentWidth: 69,
+      contentHeight: 800,
+      measurer: { measure: () => 14, inkBounds: () => ({ left: 1, right: 5 }) },
+      paginate: false,
+    };
+    const lines = engine.layout(document, constraints);
+    expect(lineText(lines[0])).toBe("好好好好。");
+    expect(lines[0].getWord(0)?.kernedWidth).toBe(14);
+    expect(lines[0].getWord(4)).toMatchObject({ char: "。", width: 14, kernedWidth: 13, inkOffsetX: 0 });
+    expect(lines[0].totalCharWidth).toBe(69);
+
+    const roomy = engine.layout(document, { ...constraints, contentWidth: 71 });
+    const period = roomy[0].getWord(4)!;
+    expect(period.kernedWidth).toBeGreaterThanOrEqual(14);
+    expect(period.width).toBe(14);
+  });
+
+  it("DOCX 单元格换行时让逗号与前一个字留在同一行", () => {
+    const document = doc("正文这里词，后面有文字");
+    document.fitDocxCellPunctuation = true;
+    document.characterSpacingControl = "compressPunctuation";
+    document.paragraphs.head!.data.attrs.textAlign = "both";
+    const lines = new StoryLayout().layout(document, {
+      contentWidth: 70,
+      contentHeight: 800,
+      measurer: { measure: () => 14, inkBounds: () => ({ left: 1, right: 5 }) },
+      paginate: false,
+    });
+    expect(lineText(lines[0])).toBe("正文这里");
+    expect(lineText(lines[1])).toMatch(/^词，/);
+    expect(lines[0].totalCharWidth).toBeLessThanOrEqual(70);
+  });
+
   it("多余空隙加在汉字和单词两侧，不加进字母里面", () => {
     const chars = [glyph("你", 17.5), glyph("A", 7), glyph("B", 10.5), glyph("你", 14)];
     const list = new LinkedList<Word>();

@@ -2,6 +2,7 @@ import { Document } from "../../../../model/document/Document";
 import type { DocumentKind } from "../../../../model/document/DocumentKind";
 import { isCoverTemplate, type CoverTemplateId } from "../../../../model/document/CoverPage";
 import { COVER_BREAK_TAG, COVER_TAG_PREFIX } from "../../ooxml/CoverPageTag";
+import { markupChildren } from "../../ooxml/MarkupCompatibility";
 import { attr, first, matchesName } from "../../ooxml/XmlQuery";
 import { bindDocumentToc } from "../../../../model/toc/Toc";
 import { ParagraphParser } from "../paragraph/ParagraphParser";
@@ -41,7 +42,7 @@ export class StoryParser {
   }
 
   parseChildren(parent: Element, ctx: ParseContext, target: Document, cover?: CoverTemplateId): void {
-    for (const child of Array.from(parent.children)) {
+    for (const child of markupChildren(parent)) {
       if (matchesName(child, "w:p")) {
         const paragraph = this.paragraphs.parse(child, ctx);
         paragraph.coverTemplate = cover;
@@ -52,6 +53,10 @@ export class StoryParser {
         const paragraph = this.tables.parse(child, ctx);
         paragraph.coverTemplate = cover;
         target.addParagraph(paragraph);
+        continue;
+      }
+      if (matchesName(child, "w:customXml") || matchesName(child, "w:smartTag")) {
+        this.parseChildren(child, ctx, target, cover);
         continue;
       }
       if (matchesName(child, "w:sdt")) {

@@ -6,6 +6,7 @@ import { mergeParagraphAttrs } from "../../../../model/style/ParagraphAttrs";
 import type { NumberingLevel, TitleSerial } from "../../../../model/style/Numbering";
 import { formatOutlineLabel } from "../../../../model/style/OutlineLabel";
 import { tocStyleLevel } from "../../../../model/toc/Toc";
+import { readTwips } from "../../ooxml/OoxmlUnits";
 import { attr, children, first } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 
@@ -169,12 +170,12 @@ function readDirect(pPr: Element | null): { props: ParagraphAttrs; hasInd: boole
   }
   const spacing = first(pPr, "w:spacing");
   if (spacing) {
-    copyIfPresent(props, "line", attr(spacing, "w:line"));
+    copyIfPresent(props, "line", twipString(attr(spacing, "w:line")));
     copyIfPresent(props, "lineRule", attr(spacing, "w:lineRule"));
     copyIfPresent(props, "beforeLines", attr(spacing, "w:beforeLines"));
     copyIfPresent(props, "afterLines", attr(spacing, "w:afterLines"));
-    copyIfPresent(props, "before", attr(spacing, "w:before"));
-    copyIfPresent(props, "after", attr(spacing, "w:after"));
+    copyIfPresent(props, "before", twipString(attr(spacing, "w:before")));
+    copyIfPresent(props, "after", twipString(attr(spacing, "w:after")));
     copyIfPresent(props, "beforeAutospacing", attr(spacing, "w:beforeAutospacing"));
     copyIfPresent(props, "afterAutospacing", attr(spacing, "w:afterAutospacing"));
     for (const side of ["before", "after"] as const) {
@@ -222,9 +223,9 @@ function readDirect(pPr: Element | null): { props: ParagraphAttrs; hasInd: boole
 
 export function readIndent(ind: Element): ParagraphAttrs {
   const attrs: ParagraphAttrs = {};
-  const left = parseNumber(attr(ind, "w:left")) ?? parseNumber(attr(ind, "w:start"));
+  const left = readTwips(attr(ind, "w:left")) ?? readTwips(attr(ind, "w:start"));
   const leftChars = parseNumber(attr(ind, "w:leftChars")) ?? parseNumber(attr(ind, "w:startChars"));
-  const right = parseNumber(attr(ind, "w:right")) ?? parseNumber(attr(ind, "w:end"));
+  const right = readTwips(attr(ind, "w:right")) ?? readTwips(attr(ind, "w:end"));
   const rightChars = parseNumber(attr(ind, "w:rightChars")) ?? parseNumber(attr(ind, "w:endChars"));
   if (left != null) {
     attrs.leftTwip = left;
@@ -238,9 +239,9 @@ export function readIndent(ind: Element): ParagraphAttrs {
   if (rightChars != null) {
     attrs.rightChars = rightChars;
   }
-  const firstLine = parseNumber(attr(ind, "w:firstLine"));
+  const firstLine = readTwips(attr(ind, "w:firstLine"));
   const firstLineChars = parseNumber(attr(ind, "w:firstLineChars"));
-  const hanging = parseNumber(attr(ind, "w:hanging"));
+  const hanging = readTwips(attr(ind, "w:hanging"));
   const hangingChars = parseNumber(attr(ind, "w:hangingChars"));
   if (firstLine != null) {
     attrs.firstLineTwip = firstLine;
@@ -309,6 +310,11 @@ function levelIndent(level: NumberingLevel): ParagraphAttrs {
   };
 }
 
+function twipString(value: string | undefined): string | undefined {
+  const twip = readTwips(value);
+  return twip === undefined ? undefined : String(twip);
+}
+
 function copyIfPresent(props: ParagraphAttrs, key: keyof ParagraphAttrs, value: string | undefined): void {
   if (value != null) {
     (props as Record<string, string>)[key] = value;
@@ -325,12 +331,12 @@ function assignOnOff(props: ParagraphAttrs, key: keyof ParagraphAttrs, element: 
 function tabStops(tabs: Element): TabStop[] {
   const stops: TabStop[] = [];
   for (const tab of children(tabs, "w:tab")) {
-    const pos = parseNumber(attr(tab, "w:pos"));
+    const pos = readTwips(attr(tab, "w:pos"));
     const raw = attr(tab, "w:val") ?? "left";
-    if (pos == null || raw === "clear" || raw === "bar" || raw === "num") {
+    if (pos == null || raw === "bar" || raw === "num") {
       continue;
     }
-    const val = raw === "center" || raw === "right" || raw === "decimal" ? raw : "left";
+    const val = raw === "center" || raw === "right" || raw === "decimal" || raw === "clear" ? raw : "left";
     stops.push({ posPx: twipToPx(pos), val, leader: attr(tab, "w:leader") });
   }
   return stops.sort((a, b) => a.posPx - b.posPx);

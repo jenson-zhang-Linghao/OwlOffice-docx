@@ -1,3 +1,5 @@
+import type { EmbeddedPicture } from "../../../../model/inline/Drawing";
+
 export interface WrittenRel {
   id: string;
   type: string;
@@ -11,9 +13,16 @@ export interface WrittenImage {
   ext: string;
 }
 
+interface WrittenObject {
+  path: string;
+  base64: string;
+  contentType: string;
+}
+
 export class PartAssets {
   readonly rels: WrittenRel[] = [];
   readonly images: WrittenImage[] = [];
+  readonly objects: WrittenObject[] = [];
 
   constructor(
     private readonly relSeq: { n: number } = { n: 1 },
@@ -59,6 +68,19 @@ export class PartAssets {
       id,
       type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
       target: `media/${filename}`,
+    });
+    return id;
+  }
+
+  embedObject(object: EmbeddedPicture): string {
+    const filename = `object${this.imageSeq.n++}.${object.extension}`;
+    const target = `embeddings/${filename}`;
+    this.objects.push({ path: `word/${target}`, base64: object.base64, contentType: object.contentType });
+    const id = this.nextRelId();
+    this.rels.push({
+      id,
+      type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
+      target,
     });
     return id;
   }

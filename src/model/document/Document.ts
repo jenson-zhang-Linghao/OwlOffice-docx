@@ -18,6 +18,8 @@ export interface DocProps {
 
 export type CharacterSpacingControl = "doNotCompress" | "compressPunctuation" | "compressPunctuationAndJapaneseKana";
 
+export interface CompatibilitySetting { name: string; uri: string; value: string }
+
 export class Document {
   kind: DocumentKind = "body";
   partName?: string;
@@ -28,11 +30,18 @@ export class Document {
   sections: Section[] = [];
   anchors: PlacedAnchor[] = [];
   adjustLineHeightInTable = false;
+  compatibilitySettings: CompatibilitySetting[] = [];
   evenAndOddHeaders = false;
+  mirrorMargins = false;
+  gutterAtTop = false;
   trackRevisions = false;
   /** settings.xml 的 w:defaultTabStop，单位 twip。缺省按 Word 的 720。 */
   defaultTabStopTwip?: number;
+  decimalSymbol?: string;
   characterSpacingControl?: CharacterSpacingControl;
+  /** 直接从 DOCX 读取的单元格按行分配标点留白。 */
+  fitDocxCellPunctuation = false;
+  hideEndCellMark = false;
   props: DocProps = {};
   fileName?: string;
   comments: DocComment[] = [];

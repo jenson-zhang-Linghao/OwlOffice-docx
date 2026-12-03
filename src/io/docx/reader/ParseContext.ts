@@ -4,6 +4,7 @@ import { DocxPackage } from "../ooxml/DocxPackage";
 import { OoxmlUnits } from "../ooxml/OoxmlUnits";
 import { relsPathFor } from "../ooxml/PartPath";
 import { RelationshipParser } from "./RelationshipParser";
+import type { ThemeFonts } from "./ThemeFonts";
 import type { StoryParser } from "./story/StoryParser";
 
 export class ParseContext {
@@ -15,10 +16,11 @@ export class ParseContext {
   openCommentIds: string[] = [];
   nextParagraphId = 1;
   storyParser?: StoryParser;
+  themeFonts?: ThemeFonts;
   /** 正文段落套用 docDefaults 和默认段落样式。样式表自身的 pPr 不套。 */
   applyDefaults = false;
 
-  constructor(public readonly pack?: DocxPackage) {}
+  constructor(public readonly pack?: DocxPackage, public readonly partPath = "word/document.xml") {}
 
   nextId(): number {
     const id = this.nextParagraphId;
@@ -31,15 +33,15 @@ export class ParseContext {
    * 单元格仍用当前 context（正文流）。
    */
   forkForPart(partPath: string): ParseContext {
-    const next = new ParseContext(this.pack);
+    const next = new ParseContext(this.pack, partPath);
     next.styles = this.styles;
     next.numbering = this.numbering;
     next.units = this.units;
     next.storyParser = this.storyParser;
+    next.themeFonts = this.themeFonts;
     next.applyDefaults = this.applyDefaults;
     const relsXml = this.pack?.xml(relsPathFor(partPath));
-    const partRels = new RelationshipParser().parse(relsXml);
-    next.relationships = partRels.size > 0 ? partRels : new Map(this.relationships);
+    next.relationships = new RelationshipParser().parse(relsXml, partPath).byId;
     return next;
   }
 }

@@ -34,6 +34,17 @@ describe("图片格式", () => {
     expect(bmpPixel(resolved.display!, 0, 1)).toEqual([0, 0, 255]);
   });
 
+  it("优先回放 EMF+ 绘图记录，保留原件并跳过文件里的纹理位图", () => {
+    const emf = emfPlusWithBitmap(0x400a);
+    const resolved = resolveImage("emf", emf);
+    expect(resolved.source).toBe(`data:image/emf;base64,${emf}`);
+    expect(resolved.display).toMatch(/^data:image\/svg\+xml;base64,/);
+    const svg = atob(resolved.display!.split(",")[1]);
+    expect(svg).toContain('viewBox="0 0 20 10"');
+    expect(svg).toContain('<rect x="2" y="3" width="8" height="4" fill="#00ff00ff"/>');
+    expect(resolveImage("emf", emfPlusWithBitmap(0x40ff)).display).toBeUndefined();
+  });
+
   it("未压缩 TIFF 转成可显示的位图", () => {
     const tiff = tiffRedPixel();
     const resolved = resolveImage("tiff", tiff);
@@ -59,7 +70,7 @@ describe("图片格式", () => {
     </w:p>
     <w:p>
       <mc:AlternateContent>
-        <mc:Choice Requires="wps">
+        <mc:Choice Requires="asvg">
           <w:r>
             <w:drawing>
               <wp:inline>
@@ -115,6 +126,45 @@ describe("图片格式", () => {
     expect(pack.xml("[Content_Types].xml")).toContain("image/x-emf");
   });
 });
+
+function emfPlusWithBitmap(type: number): string {
+  const plus = (type: number, flags: number, data: Uint8Array) => {
+    const record = new Uint8Array(12 + data.length);
+    const view = new DataView(record.buffer);
+    view.setUint16(0, type, true);
+    view.setUint16(2, flags, true);
+    view.setUint32(4, record.length, true);
+    view.setUint32(8, data.length, true);
+    record.set(data, 12);
+    return record;
+  };
+  const rect = new Uint8Array(24);
+  const shape = new DataView(rect.buffer);
+  shape.setUint32(0, 0xff00ff00, true);
+  shape.setUint32(4, 1, true);
+  [2, 3, 8, 4].forEach((v, i) => shape.setFloat32(8 + i * 4, v, true));
+  const records = [plus(0x4001, 0, new Uint8Array(16)), plus(type, 0x8000, rect), plus(0x4002, 0, new Uint8Array())];
+  const commentSize = 16 + records.reduce((size, record) => size + record.length, 0);
+  const bitmapFile = Uint8Array.from(atob(emfWithRedSquare()), (ch) => ch.charCodeAt(0));
+  const file = new Uint8Array(bitmapFile.length + commentSize);
+  file.set(bitmapFile.subarray(0, 88));
+  file.set(bitmapFile.subarray(88), 88 + commentSize);
+  const header = new DataView(file.buffer);
+  header.setInt32(16, 20, true);
+  header.setInt32(20, 10, true);
+  header.setUint32(40, 0x464d4520, true);
+  header.setUint32(48, file.length, true);
+  header.setUint32(88, 70, true);
+  header.setUint32(92, commentSize, true);
+  header.setUint32(96, commentSize - 12, true);
+  header.setUint32(100, 0x2b464d45, true);
+  let at = 104;
+  for (const record of records) {
+    file.set(record, at);
+    at += record.length;
+  }
+  return bytesToBase64(file);
+}
 
 function emfWithRedSquare(): string {
   const dib = new Uint8Array(56);

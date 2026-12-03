@@ -62,7 +62,8 @@ export class WrapFlow {
     constraints: LayoutConstraints,
   ): { lines: Line[]; origins: Map<Paragraph, number> } {
     this.metrics.gridPitchPx = constraints.linePitchPx;
-    this.positioner.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? 720));
+    this.positioner.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? constraints.defaultTabStopTwip ?? 720),
+      document.decimalSymbol ?? constraints.decimalSymbol);
     this.resetWidths(document);
     this.mix.apply(document);
     const pageH = constraints.paginate === false ? Number.POSITIVE_INFINITY : Math.max(1, constraints.contentHeight);

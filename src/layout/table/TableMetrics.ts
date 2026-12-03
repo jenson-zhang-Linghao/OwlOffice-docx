@@ -12,7 +12,9 @@ export const DEFAULT_CELL_INSETS: TableInsets = {
 };
 
 export function cellInsets(table: Table | undefined, cell: TableCell): TableInsets {
-  return cell.margin ?? table?.cellMargin ?? DEFAULT_CELL_INSETS;
+  const defaults = table?.cellMargin ?? DEFAULT_CELL_INSETS;
+  const row = table?.rows[cell.rowIndex]?.cellMargin;
+  return row || cell.margin ? { ...defaults, ...row, ...cell.margin } : defaults;
 }
 
 export function cellContentHeight(lines: Line[]): number {
@@ -20,7 +22,12 @@ export function cellContentHeight(lines: Line[]): number {
 }
 
 export function cellDocumentHeight(document: Document): number {
-  const text = cellContentHeight(document.paragraphs.toArray().flatMap((paragraph) => paragraph.lines));
+  const lines = document.paragraphs.toArray().flatMap((paragraph) => paragraph.lines);
+  const last = lines.at(-1);
+  if (document.hideEndCellMark && last?.length === 1 && last.startNode?.data.isEnterChar()) {
+    lines.pop();
+  }
+  const text = cellContentHeight(lines);
   const float = document.anchors.reduce((max, anchor) => anchor.drawing.hidden ? max : Math.max(max, anchor.y + anchor.height), 0);
   return Math.max(text, float);
 }
@@ -42,11 +49,15 @@ export function cellLineBand(line: Line): { top: number; bottom: number } {
 /** 单元格内容区左上角。垂直对齐在上下边距之间挪动。 */
 export function cellContentOrigin(
   table: Table | undefined,
-  box: { x: number; y: number; height: number; cell: TableCell },
+  box: { x: number; y: number; height: number; cell: TableCell; visibleY?: number; visibleHeight?: number },
   contentHeight: number,
 ): { x: number; y: number } {
   const margin = cellInsets(table, box.cell);
-  const inner = Math.max(0, box.height - margin.top - margin.bottom);
+  const visibleY = box.visibleY ?? box.y;
+  // 跨页普通单元格使用第一片可见高度对齐，后续片段接着原内容绘制。
+  const height = table?.anchorType || box.cell.rowSpan > 1 ? box.height
+    : visibleY > box.y + 0.01 ? 0 : box.visibleHeight ?? box.height;
+  const inner = Math.max(0, height - margin.top - margin.bottom);
   let y = box.y + margin.top;
   if (box.cell.vAlign === "center") {
     y += Math.max(0, (inner - contentHeight) / 2);
@@ -58,7 +69,7 @@ export function cellContentOrigin(
 
 export function cellFlowOrigin(
   table: Table | undefined,
-  box: { x: number; y: number; width: number; height: number; cell: TableCell },
+  box: { x: number; y: number; width: number; height: number; cell: TableCell; visibleY?: number; visibleHeight?: number },
   contentHeight: number,
 ): { x: number; y: number; vertical: boolean } {
   if (!box.cell.textDirection) return { ...cellContentOrigin(table, box, contentHeight), vertical: false };
@@ -72,7 +83,8 @@ export function tableOffset(table: Table, contentWidth: number): number {
   const width = table.columnWidths.reduce((sum, column) => sum + column, 0);
   const indent = lengthPx(table.indent, contentWidth);
   if (table.align === "center") {
-    return Math.max(0, (contentWidth - width) / 2);
+    const offset = (contentWidth - width) / 2;
+    return isCenteredFixed(table) ? offset : Math.max(0, offset);
   }
   if (table.align === "right" || table.align === "end") {
     return Math.max(0, contentWidth - width);
@@ -91,7 +103,11 @@ export function headerRowCount(table: Table): number {
   return count;
 }
 
-export function resolveColumnWidths(table: Table, contentWidth: number): number[] {
+function isCenteredFixed(table: Table): boolean {
+  return table.align === "center" && table.layout === "fixed" && !table.anchorType;
+}
+
+export function resolveColumnWidths(table: Table, contentWidth: number, sideMargin = 0): number[] {
   const spanned = table.rows.reduce((max, row) => {
     const end = row.cells.reduce((col, cell) => Math.max(col, cell.colIndex + cell.colSpan), 0);
     return Math.max(max, end);
@@ -112,7 +128,10 @@ export function resolveColumnWidths(table: Table, contentWidth: number): number[
     }
   }
   const total = raw.reduce((sum, width) => sum + width, 0);
-  const goal = target ?? (total > contentWidth ? contentWidth : total);
+  // 固定列宽的居中表可以伸进页边距。嵌套和浮动表仍按各自容器排版。
+  const goal = isCenteredFixed(table)
+    ? Math.min(target ?? total, contentWidth + 2 * sideMargin)
+    : target ?? Math.min(total, contentWidth);
   if (total <= 0) {
     const each = (goal > 0 ? goal : contentWidth) / count;
     return Array.from({ length: count }, () => each);

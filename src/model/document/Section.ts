@@ -11,6 +11,8 @@ export class Section {
   rightMarginPx?: number;
   topMarginPx?: number;
   bottomMarginPx?: number;
+  gutterPx?: number;
+  rtlGutter = false;
   headerFromEdgePx?: number;
   footerFromEdgePx?: number;
   titlePg = false;

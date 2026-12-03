@@ -177,6 +177,7 @@ export function applyTableDimensions(target: TableTarget, action: TableLayoutAct
     case "margins":
       if (!Object.values(action.insets).every((n) => Number.isFinite(n) && n >= 0)) return false;
       table.cellMargin = { ...action.insets };
+      for (const row of table.rows) row.cellMargin = undefined;
       for (const cell of cells) cell.margin = undefined;
       break;
     case "properties": {

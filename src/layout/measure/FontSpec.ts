@@ -1,6 +1,7 @@
 import { resolveFontFamily, type RunStyle } from "../../model/style/RunStyle";
 import { DEFAULT_FONT_SIZE } from "../LayoutConstants";
 
+const FANGSONG_FAMILIES = ["仿宋_GB2312", "FangSong_GB2312", "FangSong"];
 const GENERIC_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]);
 
 /** Word 中文名在 macOS 上并不存在，需落到系统里真正有的字体。 */
@@ -10,7 +11,7 @@ const FONT_STACKS: Record<string, readonly string[]> = {
   黑体: ["Heiti SC", "STHeiti", "SimHei", "黑体", "sans-serif"],
   楷体: ["Kaiti SC", "STKaiti", "KaiTi", "楷体", "serif"],
   仿宋: ["STFangsong", "FangSong", "仿宋", "serif"],
-  仿宋_GB2312: ["仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "serif"],
+  仿宋_GB2312: [...FANGSONG_FAMILIES, "STFangsong", "Songti SC", "serif"],
   微软雅黑: ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "微软雅黑", "sans-serif"],
   等线: ["DengXian", "PingFang SC", "Source Han Sans SC", "Noto Sans SC", "等线", "sans-serif"],
   "等线 Light": ["DengXian Light", "PingFang SC", "等线 Light", "sans-serif"],
@@ -66,19 +67,22 @@ export function quoteFontFamily(family: string): string {
   return `"${name.replace(/"/g, "")}"`;
 }
 
-export function cssFontStack(family: string): string {
+export function cssFontStack(family: string, docxLatin = false): string {
   const name = family.trim();
   const song = name.toLowerCase() === "simsun" ? "宋体" : name.toLowerCase() === "nsimsun" ? "新宋体" : name;
-  const names = FONT_STACKS[song] ?? [family];
-  return names.map((name) => quoteFontFamily(name)).join(", ");
+  // Word's Latin fallback for this legacy Chinese family uses different advances than STFangsong.
+  const names = docxLatin && (song === "仿宋_GB2312" || song === "FangSong_GB2312")
+    ? [...FANGSONG_FAMILIES, "system-ui"]
+    : FONT_STACKS[song] ?? [family];
+  return names.map(quoteFontFamily).join(", ");
 }
 
-export function fontCss(style: RunStyle | undefined, charCode: number, size = glyphSizeOf(style)): string {
+export function fontCss(style: RunStyle | undefined, charCode: number, size = glyphSizeOf(style), docxCell = false): string {
   const family = style ? resolveFontFamily(style, charCode) : "Times New Roman";
   const weight = style?.bold ? "bold" : "normal";
   const italic = style?.italic ? "italic" : "normal";
   const smallCaps = style?.smallCaps ? "small-caps " : "";
-  return `${italic} ${smallCaps}${weight} ${size}px ${cssFontStack(family)}`;
+  return `${italic} ${smallCaps}${weight} ${size}px ${cssFontStack(family, docxCell && charCode < 0x80)}`;
 }
 
 export function fillColorOf(style: RunStyle | undefined): string {

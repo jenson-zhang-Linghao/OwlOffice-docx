@@ -1,20 +1,35 @@
+import { resolvePartTarget } from "../ooxml/PartPath";
 import { attr, children, parseXml } from "../ooxml/XmlQuery";
 
+export interface PartRelationships {
+  byId: Map<string, string>;
+  byType: Map<string, string>;
+}
+
 export class RelationshipParser {
-  parse(xml: string | undefined): Map<string, string> {
-    const map = new Map<string, string>();
-    if (!xml) {
-      return map;
-    }
+  parse(xml: string | undefined, sourcePart = ""): PartRelationships {
+    const byId = new Map<string, string>();
+    const byType = new Map<string, string>();
+    if (!xml) return { byId, byType };
     const doc = parseXml(xml);
-    const root = doc.documentElement;
-    for (const item of children(root, "Relationship")) {
+    for (const item of children(doc.documentElement, "Relationship")) {
       const id = attr(item, "Id");
       const target = attr(item, "Target");
-      if (id && target) {
-        map.set(id, target);
+      const type = attr(item, "Type");
+      if (!id || !target) continue;
+      if (attr(item, "TargetMode") === "External" || /^[a-z][a-z0-9+.-]*:/i.test(target)) {
+        byId.set(id, target);
+        continue;
+      }
+      const path = resolvePartTarget(sourcePart, target);
+      if (path) {
+        byId.set(id, "/" + path);
+        if (type) {
+          const suffix = type.slice(type.lastIndexOf("/") + 1);
+          if (!byType.has(suffix)) byType.set(suffix, path);
+        }
       }
     }
-    return map;
+    return { byId, byType };
   }
 }

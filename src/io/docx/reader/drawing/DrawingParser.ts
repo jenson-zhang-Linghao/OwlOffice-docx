@@ -1,10 +1,11 @@
 import { EMPTY_INSETS, shapePreset, type GraphicShape, type ShapeInsets } from "../../../../model/graphic/Shape";
 import { Drawing, type WrapSide, type WrapType } from "../../../../model/inline/Drawing";
 import { WORD_WRAP_EXTENT } from "../../../../model/graphic/DrawingOutline";
-import { parseNumber, ptToPx } from "../../../../shared/units";
-import { attr, children, first, descendants, matchesName, textOf } from "../../ooxml/XmlQuery";
+import { parseNumber, ptToPx, twipToPx } from "../../../../shared/units";
+import { attr, children, first, descendants, matchesName, parseXml, textOf } from "../../ooxml/XmlQuery";
+import { embeddedPictureNodes, serializeEmbeddedPicture } from "../../ooxml/EmbeddedPictureXml";
 import type { ParseContext } from "../ParseContext";
-import { resolveImage } from "./RasterImage";
+import { imageSourceUrl, resolveImage } from "./RasterImage";
 import { readPictureFormat } from "../../ooxml/PictureFormatXml";
 
 function readBoolean(value: string | undefined): boolean | undefined {
@@ -59,6 +60,35 @@ export class DrawingParser {
       }
     }
     return drawing;
+  }
+
+  parseObject(element: Element, ctx: ParseContext, drawing?: Drawing): Drawing | undefined {
+    if (drawing?.shape) return drawing;
+    const nodes = embeddedPictureNodes(element, !!drawing);
+    if (!nodes) return drawing;
+    const media = mediaOf(nodes.previewId, ctx);
+    if (!media) return drawing;
+    const preview = drawing ?? this.parsePict(element, ctx);
+    if (!preview) return undefined;
+    if (!drawing) {
+      preview.width ||= twipToPx(parseNumber(attr(element, "w:dxaOrig")) ?? 0);
+      preview.height ||= twipToPx(parseNumber(attr(element, "w:dyaOrig")) ?? 0);
+    }
+    const object = mediaOf(nodes.objectId, ctx);
+    if (object && object.path.startsWith("word/embeddings/") && /^[a-z0-9]+$/.test(object.ext)) {
+      const types = ctx.pack?.xml("[Content_Types].xml");
+      const root = types ? parseXml(types).documentElement : null;
+      const override = children(root, "Override").find((part) => attr(part, "PartName") === "/" + object.path);
+      const fallback = children(root, "Default").find((part) => attr(part, "Extension")?.toLowerCase() === object.ext);
+      preview.embeddedPicture = {
+        xml: serializeEmbeddedPicture(element),
+        previewSource: imageSourceUrl(media.ext, media.data),
+        extension: object.ext,
+        contentType: attr(override ?? fallback ?? null, "ContentType") ?? "application/vnd.openxmlformats-officedocument.oleObject",
+        base64: object.data,
+      };
+    }
+    return preview;
   }
 
   private parseGraphic(node: Element, ctx: ParseContext): Drawing | undefined {
@@ -311,12 +341,12 @@ export class DrawingParser {
   }
 }
 
-function mediaOf(relId: string | undefined, ctx: ParseContext): { ext: string; data: string } | undefined {
+function mediaOf(relId: string | undefined, ctx: ParseContext): { path: string; ext: string; data: string } | undefined {
   if (!relId) {
     return undefined;
   }
   const target = ctx.relationships.get(relId);
-  if (!target || target.includes("://")) {
+  if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) {
     return undefined;
   }
   const path = target.startsWith("word/") || target.startsWith("/") ? target.replace(/^\//, "") : `word/${target.replace(/^\.\//, "")}`;
@@ -325,7 +355,7 @@ function mediaOf(relId: string | undefined, ctx: ParseContext): { ext: string; d
     return undefined;
   }
   const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  return { ext, data };
+  return { path, ext, data };
 }
 
 const SCHEME: Record<string, string> = {

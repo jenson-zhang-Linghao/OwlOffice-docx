@@ -117,6 +117,21 @@ export class DocTable {
     const table = new Table();
     table.layout = "fixed";
     const firstProperties = this.rows[0].properties;
+    const legacyAlignment = property(firstProperties, 0x5400);
+    const alignment = property(firstProperties, 0x548a) ?? legacyAlignment;
+    if (alignment && alignment.byteLength >= 2) {
+      table.align = ["left", "center", "right"][alignment.getUint16(0, true)];
+    }
+    const preferred = property(firstProperties, 0xf614);
+    if (preferred && preferred.byteLength >= 3) {
+      const type = preferred.getUint8(0);
+      const width = preferred.getUint16(1, true);
+      if (type === 2 && width > 0) {
+        table.width = { type: "pct", value: width / 50 };
+      } else if (type === 3 && width > 0) {
+        table.width = { type: "dxa", value: twipToPx(width) };
+      }
+    }
     const modernBorders = property(firstProperties, 0xd613);
     const legacyBorders = property(firstProperties, 0xd605);
     if (modernBorders) table.borders = readBorders(modernBorders, 0, 6, true);

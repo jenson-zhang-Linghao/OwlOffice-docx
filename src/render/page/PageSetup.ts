@@ -21,6 +21,8 @@ export interface PageSetupInit {
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
+  defaultTabStopTwip?: number;
+  decimalSymbol?: string;
 }
 
 /** 页面几何，单位 CSS 像素。默认 A4 @ 96dpi。 */
@@ -39,6 +41,8 @@ export class PageSetup {
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
+  defaultTabStopTwip?: number;
+  decimalSymbol?: string;
 
   constructor(init: PageSetupInit = {}) {
     this.width = init.width ?? Math.round(8.27 * 96);
@@ -55,6 +59,8 @@ export class PageSetup {
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
     this.characterSpacingControl = init.characterSpacingControl;
+    this.defaultTabStopTwip = init.defaultTabStopTwip;
+    this.decimalSymbol = init.decimalSymbol;
   }
 
   resetA4(): void {
@@ -112,6 +118,8 @@ export class PageSetup {
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
     this.characterSpacingControl = init.characterSpacingControl;
+    this.defaultTabStopTwip = init.defaultTabStopTwip;
+    this.decimalSymbol = init.decimalSymbol;
   }
 
   static a4(): PageSetup {

@@ -23,7 +23,8 @@ export class DocxPackage {
           pkg.texts.set(path, await file.async("text"));
           return;
         }
-        if (path.startsWith("word/media/")) {
+        if (path.startsWith("word/media/") || path.startsWith("word/embeddings/") ||
+          /\.(?:png|jpe?g|gif|bmp|webp|tiff?|svg|emf|wmf|ico)$/i.test(path)) {
           pkg.media.set(path, await file.async("base64"));
         }
       }),

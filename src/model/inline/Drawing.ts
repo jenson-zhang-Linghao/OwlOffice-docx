@@ -32,6 +32,14 @@ export interface DrawingAnchor {
   allowOverlap?: boolean;
 }
 
+export interface EmbeddedPicture {
+  readonly xml: string;
+  readonly previewSource: string;
+  readonly extension: string;
+  readonly contentType: string;
+  readonly base64: string;
+}
+
 export class Drawing {
   width = 0;
   height = 0;
@@ -39,6 +47,8 @@ export class Drawing {
   url?: string;
   /** 写回用的原始字节。EMF、WMF、TIFF 画布上用的是抽出来的位图，这里仍保留原件。 */
   sourceUrl?: string;
+  /** 原始内嵌对象及其兼容性预览。画布仍按普通图片编辑。 */
+  embeddedPicture?: EmbeddedPicture;
   position: "inline" | "anchor" = "inline";
   /** 缩放时锁住宽高比，和 Word 图片默认一致。 */
   lockAspect = true;

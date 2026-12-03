@@ -4,7 +4,7 @@ import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
 import { tocPageRight } from "../../model/toc/Toc";
 import { glyphSizeOf } from "../measure/FontSpec";
-import { LayoutToken, gluedWidth } from "../token/LayoutToken";
+import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
 import { PunctCompressor } from "./PunctCompressor";
@@ -18,11 +18,11 @@ export class LineBreaker {
     this.metrics.gridPitchPx = px;
   }
 
-  setDefaultTab(px?: number): void {
-    this.positioner.setDefaultTab(px);
+  setDefaultTab(px?: number, decimalSymbol?: string): void {
+    this.positioner.setDefaultTab(px, decimalSymbol);
   }
 
-  break(tokens: LayoutToken[], contentWidth: number): Line[] {
+  break(tokens: LayoutToken[], contentWidth: number, fitDocxPunctuation = false): Line[] {
     const lines: Line[] = [];
     if (tokens.length === 0) {
       return lines;
@@ -75,20 +75,20 @@ export class LineBreaker {
 
       const target = current(token);
       const available = this.available(target, contentWidth);
-      const groupWidth = this.lookaheadWidth(tokens, i);
-      const overflow = target.length > 0 && target.width + groupWidth > available;
+      const align = target.paragraph?.attrs.textAlign;
+      const fitInLine = fitDocxPunctuation && (align === "both" || align === "justify");
+      const kinsoku = !flagOff(target.paragraph?.attrs.kinsoku);
+      const last = gluedLastIndex(tokens, i, fitInLine && kinsoku);
+      const groupWidth = gluedWidth(tokens, i, last);
+      const need = target.width + groupWidth - available;
 
-      if (overflow) {
-        const need = target.width + groupWidth - available;
-        const kinsoku = !flagOff(target.paragraph?.attrs.kinsoku);
-        if (kinsoku && need > 0 && this.compressor.tryCompress(target, need)) {
-          this.syncWidth(target);
-          if (target.width + groupWidth <= available) {
-            this.append(target, token);
-            continue;
-          }
+      if (target.length > 0 && need > 1e-6) {
+        const pending = fitInLine ? tokens.slice(i, last + 1) : undefined;
+        if (this.compressor.tryCompress(target, need, kinsoku, pending)) {
+          this.append(target, token);
+          continue;
         }
-        if (token.canOverflow) {
+        if (token.canOverflow && (!fitInLine || !kinsoku)) {
           this.append(target, token);
           target.overflowPun = true;
           continue;
@@ -242,19 +242,6 @@ export class LineBreaker {
     return width;
   }
 
-  private syncWidth(line: Line): void {
-    let width = 0;
-    let node = line.startNode;
-    for (let i = 0; i < line.length; i += 1) {
-      if (!node) {
-        break;
-      }
-      width += node.data.kernedWidth;
-      node = node.next;
-    }
-    line.width = width;
-  }
-
   private append(line: Line, token: LayoutToken): void {
     if (!line.startNode) {
       line.startNode = token.start;
@@ -264,7 +251,4 @@ export class LineBreaker {
     line.width += token.width;
   }
 
-  private lookaheadWidth(tokens: LayoutToken[], index: number): number {
-    return gluedWidth(tokens, index);
-  }
 }

@@ -3,7 +3,7 @@ import type { Paragraph } from "../model/block/Paragraph";
 import type { Document } from "../model/document/Document";
 import { normalizeRotation, rotateVector, unrotatePoint } from "../model/graphic/DrawingTransform";
 import { copyPictureAppearance, type PictureAppearance } from "../model/graphic/PictureAppearance";
-import type { Drawing, DrawingAnchor } from "../model/inline/Drawing";
+import type { Drawing, DrawingAnchor, EmbeddedPicture } from "../model/inline/Drawing";
 import { Word } from "../model/inline/Word";
 import { LinkedNode } from "../model/list/LinkedList";
 import type { StoryRef } from "../selection/StoryRef";
@@ -48,6 +48,7 @@ export interface PictureSnap {
   hidden?: boolean;
   url?: string;
   sourceUrl?: string;
+  embeddedPicture?: EmbeddedPicture;
   description?: string;
   appearance?: PictureAppearance;
 }
@@ -66,6 +67,7 @@ export function snapPicture(drawing: Drawing): PictureSnap {
     hidden: drawing.hidden,
     url: drawing.url,
     sourceUrl: drawing.sourceUrl,
+    embeddedPicture: drawing.embeddedPicture,
     description: drawing.description,
     appearance: copyPictureAppearance(drawing.pictureAppearance),
   };
@@ -84,6 +86,7 @@ export function restorePicture(drawing: Drawing, snap: PictureSnap): void {
   drawing.hidden = snap.hidden;
   drawing.url = snap.url;
   drawing.sourceUrl = snap.sourceUrl;
+  drawing.embeddedPicture = snap.embeddedPicture;
   drawing.description = snap.description;
   drawing.pictureAppearance = copyPictureAppearance(snap.appearance);
 }
@@ -435,7 +438,7 @@ export function samePicture(a: PictureSnap, b: PictureSnap): boolean {
     samePictureGeometry(a, b) &&
     a.lockAspect === b.lockAspect &&
     (a.name ?? "") === (b.name ?? "") &&
-    a.url === b.url && a.sourceUrl === b.sourceUrl && a.description === b.description &&
+    a.url === b.url && a.sourceUrl === b.sourceUrl && a.embeddedPicture === b.embeddedPicture && a.description === b.description &&
     JSON.stringify(a.appearance) === JSON.stringify(b.appearance)
   );
 }

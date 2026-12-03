@@ -15,7 +15,7 @@ export class DocumentParser {
   parse(xml: string, ctx: ParseContext): Document {
     const xmlDoc = parseXml(xml);
     const body = first(xmlDoc.documentElement, "w:body");
-    const document = this.story.parseRoot(body, ctx, "body", "word/document.xml");
+    const document = this.story.parseRoot(body, ctx, "body", ctx.partPath);
     if (body) {
       this.headerFooter.attach(body, ctx, document);
     }

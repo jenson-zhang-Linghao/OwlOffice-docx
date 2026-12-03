@@ -8,7 +8,8 @@ import { fieldKind, type FieldKind } from "../../../../model/document/PageLabel"
 import { hyperlinkTarget, type TextLink } from "../../../../model/field/TextLink";
 import type { RevisionMark } from "../../../../model/review/Review";
 import { tocInstructionLevel, tocStyleLevel, type TocHint } from "../../../../model/toc/Toc";
-import { attr, children, descendants, first, matchesName, textOf } from "../../ooxml/XmlQuery";
+import { markupChildren } from "../../ooxml/MarkupCompatibility";
+import { attr, children, first, matchesName, textOf } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 import { RunParser } from "../run/RunParser";
 import { RunPropertiesParser } from "../run/RunPropertiesParser";
@@ -31,7 +32,7 @@ export class ParagraphParser {
     if (pPrRun) {
       paragraph.inheritedRunStyle = mergeRunStyle(
         paragraph.inheritedRunStyle,
-        this.runProperties.parse(pPrRun),
+        this.runProperties.parse(pPrRun, ctx.themeFonts),
       );
     }
 
@@ -71,33 +72,35 @@ export class ParagraphParser {
         paragraph.addBlock(block);
         continue;
       }
-      const block = this.runs.parse(source.node, ctx, paragraph.inheritedRunStyle, tocEntry);
-      if (source.field) {
-        block.field = source.field;
-        block.fieldInstr = source.instr;
-        block.startsField = source.startsField;
-      }
-      if (source.link) {
-        block.link = source.link;
-        if (!tocEntry) {
-          if (!block.style.color) {
-            block.style.color = "#0563C1";
-          }
-          if (!block.style.underline || block.style.underline === "none") {
-            block.style.underline = "single";
+      const blocks = this.runs.parseContents(source.node, ctx, paragraph.inheritedRunStyle, tocEntry);
+      for (const [index, block] of blocks.entries()) {
+        if (source.field) {
+          block.field = source.field;
+          block.fieldInstr = source.instr;
+          block.startsField = source.startsField && index === 0;
+        }
+        if (source.link) {
+          block.link = source.link;
+          if (!tocEntry) {
+            if (!block.style.color) {
+              block.style.color = "#0563C1";
+            }
+            if (!block.style.underline || block.style.underline === "none") {
+              block.style.underline = "single";
+            }
           }
         }
+        if (source.revision) {
+          block.revision = source.revision;
+        }
+        if (source.commentIds?.length) {
+          block.commentIds = source.commentIds;
+        }
+        if (block.drawing?.position === "anchor") {
+          paragraph.hasAnchor = true;
+        }
+        paragraph.addBlock(block);
       }
-      if (source.revision) {
-        block.revision = source.revision;
-      }
-      if (source.commentIds?.length) {
-        block.commentIds = source.commentIds;
-      }
-      if (block.drawing?.position === "anchor") {
-        paragraph.hasAnchor = true;
-      }
-      paragraph.addBlock(block);
     }
     return paragraph;
   }
@@ -110,7 +113,7 @@ export class ParagraphParser {
     let active: FieldKind | undefined;
     let inResult = false;
     let sawResult = false;
-    for (const child of Array.from(pNode.children)) {
+    for (const child of markupChildren(pNode)) {
       if (matchesName(child, "m:oMath") || matchesName(child, "m:oMathPara")) {
         runs.push({ node: child, math: true, commentIds: openComments.slice() });
         continue;
@@ -182,11 +185,8 @@ export class ParagraphParser {
         runs.push({ node: child, startsField, commentIds: openComments.slice(), ...markedRun(inResult, active, instruction) });
         continue;
       }
-      if (matchesName(child, "mc:AlternateContent")) {
-        const branch = first(child, "mc:Choice") ?? first(child, "mc:Fallback");
-        for (const run of descendants(branch, "w:r")) {
-          runs.push({ node: run, commentIds: openComments.slice() });
-        }
+      if (matchesName(child, "w:customXml") || matchesName(child, "w:smartTag")) {
+        runs.push(...this.collectRuns(child, ctx, tocEntry));
         continue;
       }
       if (matchesName(child, "w:hyperlink")) {
@@ -260,7 +260,7 @@ export class ParagraphParser {
     let fieldEnd = false;
     let anchor: string | undefined;
     const walk = (node: Element): void => {
-      for (const child of Array.from(node.children)) {
+      for (const child of markupChildren(node)) {
         if (matchesName(child, "w:hyperlink")) {
           anchor = anchor ?? attr(child, "w:anchor");
         }

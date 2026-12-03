@@ -15,11 +15,11 @@ export class CanvasMeasurer implements ITextMeasurer {
 
   constructor(private readonly draw: Draw) {}
 
-  measure(text: string, style: RunStyle | undefined, charCode: number): number {
+  measure(text: string, style: RunStyle | undefined, charCode: number, docxCell = false): number {
     if (!text) {
       return 0;
     }
-    const font = fontCss(style, charCode);
+    const font = fontCss(style, charCode, undefined, docxCell);
     const key = `${font}\0${text}`;
     let width = this.cache.get(key);
     if (width == null) {
@@ -30,8 +30,8 @@ export class CanvasMeasurer implements ITextMeasurer {
     return width > 0 ? width : text.length * glyphSizeOf(style) * 0.5;
   }
 
-  inkBounds(text: string, style: RunStyle | undefined, charCode: number): InkBounds | undefined {
-    const font = fontCss(style, charCode);
+  inkBounds(text: string, style: RunStyle | undefined, charCode: number, docxCell = false): InkBounds | undefined {
+    const font = fontCss(style, charCode, undefined, docxCell);
     const key = `${font}\0${text}`;
     if (this.inkCache.has(key)) {
       return this.inkCache.get(key);

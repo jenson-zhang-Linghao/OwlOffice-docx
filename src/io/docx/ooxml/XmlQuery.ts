@@ -45,11 +45,11 @@ export function descendants(node: ParentNode | null, name: string): Element[] {
     return [];
   }
   const local = localNameOf(name);
-  const byTag = Array.from((node as Document | Element).getElementsByTagName(name));
-  if (byTag.length > 0) {
-    return byTag;
-  }
-  return Array.from((node as Document | Element).getElementsByTagName(local));
+  const root = node as Document | Element;
+  const qualified = Array.from(root.getElementsByTagNameNS("*", local));
+  if (qualified.length > 0) return qualified;
+  const byTag = Array.from(root.getElementsByTagName(name));
+  return byTag.length ? byTag : Array.from(root.getElementsByTagName(local));
 }
 
 export function attr(el: Element | null, name: string): string | undefined {
@@ -66,7 +66,7 @@ export function attr(el: Element | null, name: string): string | undefined {
     return unprefixed;
   }
   for (const item of Array.from(el.attributes)) {
-    if (item.localName === local) {
+    if (item.localName === local || localNameOf(item.name) === local) {
       return item.value;
     }
   }

@@ -65,19 +65,26 @@ export class TableCell {
   width?: TableLength;
   vAlign?: "top" | "center" | "bottom";
   textDirection?: "tbRl" | "tbRlV";
-  /** 有 tcMar 时整组替换表级边距。 */
-  margin?: TableInsets;
+  hideMark?: boolean;
+  /** tcMar 只覆盖显式指定的边距。 */
+  margin?: Partial<TableInsets>;
 
   constructor(public document: Document) {}
 }
 
 export class TableRow {
   cells: TableCell[] = [];
+  gridBefore = 0;
+  gridAfter = 0;
+  widthBefore?: TableLength;
+  widthAfter?: TableLength;
   /** auto 跟内容；atLeast 不低于 height；exact 固定为 height。 */
   heightRule?: "auto" | "atLeast" | "exact";
   height = 0;
   header = false;
   keepOnPage = false;
+  /** tblPrEx 中覆盖表级默认值的单元格边距。 */
+  cellMargin?: Partial<TableInsets>;
 }
 
 export class TableColumn {
@@ -93,7 +100,7 @@ export class Table {
   borders?: TableBorders;
   anchorType?: "relative";
   anchorSet?: TableAnchor;
-  /** 缺省按网格宽，超出版心再缩小。 */
+  /** 缺省按网格宽；居中的固定表可以使用纸张两侧的页边距。 */
   width?: TableLength;
   layout?: "fixed" | "autofit";
   align?: string;

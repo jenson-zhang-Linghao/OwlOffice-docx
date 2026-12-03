@@ -128,7 +128,7 @@ export class WordStreamBuilder {
   private createTextWord(char: string, block: Block, paragraph: Paragraph): Word {
     const word = new Word();
     word.char = char;
-    word.intChar = char.charCodeAt(0);
+    word.intChar = char.codePointAt(0) ?? 0;
     word.block = block;
     word.paragraph = paragraph;
     return word;

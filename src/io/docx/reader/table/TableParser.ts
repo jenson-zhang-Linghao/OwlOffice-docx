@@ -60,7 +60,7 @@ export class TableParser {
     }
 
     for (const tr of children(tblNode, "w:tr")) {
-      table.rows.push(this.rows.parse(tr, ctx, table.rows.length, table.rows));
+      table.rows.push(this.rows.parse(tr, ctx, table.rows.length, table.rows, table.columns.length));
     }
 
     const paragraph = new Paragraph(ctx.nextId());

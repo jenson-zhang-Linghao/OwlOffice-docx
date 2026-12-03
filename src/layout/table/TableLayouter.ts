@@ -10,7 +10,10 @@ export class TableLayouter {
   constructor(private readonly layoutCell: (document: Document, width: number) => Line[]) {}
 
   layout(table: Table, constraints: LayoutConstraints): void {
-    const widths = resolveColumnWidths(table, constraints.contentWidth);
+    const left = constraints.leftMargin ?? 0;
+    const right = (constraints.pageWidth ?? constraints.contentWidth) - left - constraints.contentWidth;
+    const sideMargin = constraints.paginate === false ? 0 : Math.max(0, Math.min(left, right));
+    const widths = resolveColumnWidths(table, constraints.contentWidth, sideMargin);
     table.columnWidths = widths;
     const words = new WordStreamBuilder();
     const rowHeights = table.rows.map((row) => (row.heightRule === "exact" && row.height > 0 ? row.height : MIN_ROW_HEIGHT));

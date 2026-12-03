@@ -22,7 +22,11 @@ export interface TableMetricSnap {
     cells: { cell: TableCell; vAlign: TableCell["vAlign"] }[];
     paragraphs: { paragraph: Paragraph; attrs: ParagraphAttrs }[];
   };
-  margins?: { table?: TableInsets; cells: { cell: TableCell; margin?: TableInsets }[] };
+  margins?: {
+    table?: TableInsets;
+    rows: { row: TableRow; margin: TableRow["cellMargin"] }[];
+    cells: { cell: TableCell; margin: TableCell["margin"] }[];
+  };
   headers?: boolean[];
   directions?: { cell: TableCell; textDirection: TableCell["textDirection"] }[];
 }
@@ -55,7 +59,11 @@ export function snapTableMetrics(table: Table, option?: "align" | "margins" | "r
         .map((paragraph) => ({ paragraph, attrs: paragraph.attrs }))),
     };
   } else if (option === "margins") {
-    snap.margins = { table: table.cellMargin, cells: snap.cells.map(({ cell }) => ({ cell, margin: cell.margin })) };
+    snap.margins = {
+      table: table.cellMargin,
+      rows: snap.rows.map(({ row }) => ({ row, margin: row.cellMargin })),
+      cells: snap.cells.map(({ cell }) => ({ cell, margin: cell.margin })),
+    };
   } else if (option === "repeat-header") {
     snap.headers = table.rows.map((row) => row.header);
   } else if (option === "direction") {
@@ -90,6 +98,7 @@ export function restoreTableMetrics(table: Table, snap: TableMetricSnap): void {
   }
   if (snap.margins) {
     table.cellMargin = snap.margins.table;
+    for (const { row, margin } of snap.margins.rows) row.cellMargin = margin;
     for (const { cell, margin } of snap.margins.cells) cell.margin = margin;
   }
   snap.headers?.forEach((header, i) => { table.rows[i].header = header; });

@@ -4,6 +4,7 @@ import { drawingOutline, WORD_WRAP_EXTENT } from "../../../../model/graphic/Draw
 import { pxToEmu } from "../../../../shared/units";
 import { escapeXml, hexColor } from "../../ooxml/XmlEscape";
 import { pictureFormatXml } from "../../ooxml/PictureFormatXml";
+import { rewriteEmbeddedPicture } from "../../ooxml/EmbeddedPictureXml";
 import type { PartAssets } from "../package/PartAssets";
 import { StorySerializer } from "../story/StorySerializer";
 
@@ -21,8 +22,12 @@ export class DrawingSerializer {
           : `<wp:inline><wp:extent cx="${cx}" cy="${cy}"/>${this.docName(drawing)}${graphic}</wp:inline>`;
       return `<w:r><w:drawing>${body}</w:drawing></w:r>`;
     }
-    const relId = assets?.embedImage(drawing.sourceUrl ?? drawing.url);
-    if (!relId) {
+    const original = drawing.embeddedPicture;
+    const source = original && !drawing.sourceUrl?.startsWith("data:image/emf;")
+      ? drawing.url ?? drawing.sourceUrl
+      : drawing.sourceUrl ?? drawing.url;
+    const relId = assets?.embedImage(source);
+    if (!assets || !relId) {
       return undefined;
     }
     const xfrm = this.xfrmAttrs(drawing);
@@ -33,7 +38,15 @@ export class DrawingSerializer {
       drawing.position === "anchor"
         ? this.anchor(drawing, cx, cy, graphic)
         : `<wp:inline><wp:extent cx="${cx}" cy="${cy}"/>${this.docName(drawing)}${graphic}</wp:inline>`;
-    return `<w:r><w:drawing>${body}</w:drawing></w:r>`;
+    const picture = `<w:drawing>${body}</w:drawing>`;
+    if (original) {
+      const previewId = original.previewSource === source ? relId : assets.embedImage(original.previewSource);
+      const fallback = previewId && rewriteEmbeddedPicture(original.xml, previewId, assets.embedObject(original));
+      if (fallback) {
+        return `<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wp">${picture}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent></w:r>`;
+      }
+    }
+    return `<w:r>${picture}</w:r>`;
   }
 
   private shapeGraphic(

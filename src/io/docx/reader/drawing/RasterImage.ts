@@ -1,7 +1,8 @@
 /** 把 Word 媒体转成浏览器能画的 data URL，并保留原始字节供写回。 */
+import { readEmfPlusPreview } from "./EmfPlusPreview";
 
 export interface ResolvedImage {
-  /** 画布使用。EMF/WMF/TIFF 会换成从中抽出的位图。 */
+  /** 画布使用。可包含从 EMF+ 绘图指令生成的 SVG。 */
   display?: string;
   /** 写回使用，保持 docx 里的原始格式。 */
   source: string;
@@ -21,7 +22,7 @@ const NATIVE: Record<string, string> = {
 
 export function resolveImage(ext: string, base64: string): ResolvedImage {
   const kind = ext.toLowerCase().replace(/^\./, "");
-  const source = dataUrl(sourceMime(kind), base64);
+  const source = imageSourceUrl(kind, base64);
   const native = NATIVE[kind];
   if (native) {
     return { display: dataUrl(native, base64), source };
@@ -30,6 +31,13 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
   const sniffed = sniffImage(bytes);
   if (sniffed) {
     return { display: sniffed, source };
+  }
+  if (kind === "emf") {
+    const preview = readEmfPlusPreview(bytes);
+    if (preview.recognized) {
+      const display = preview.svg ? dataUrl("image/svg+xml", bytesToBase64(new TextEncoder().encode(preview.svg))) : undefined;
+      return { display, source };
+    }
   }
   if (kind === "tif" || kind === "tiff") {
     const tiff = tiffDib(bytes);
@@ -40,6 +48,10 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
     return { display: embedded.display, source };
   }
   return embedded.dib ? { display: bmpDataUrl(embedded.dib), source } : { source };
+}
+
+export function imageSourceUrl(ext: string, base64: string): string {
+  return dataUrl(sourceMime(ext), base64);
 }
 
 export function base64ToBytes(data: string): Uint8Array {

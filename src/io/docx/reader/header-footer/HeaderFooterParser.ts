@@ -1,7 +1,6 @@
 import { Document } from "../../../../model/document/Document";
 import type { DocumentKind, HeaderFooterType } from "../../../../model/document/DocumentKind";
 import { Section } from "../../../../model/document/Section";
-import { resolveWordPart } from "../../ooxml/PartPath";
 import { attr, children, first, matchesName, parseXml } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
 import { SectionPropertiesParser } from "../section/SectionPropertiesParser";
@@ -62,7 +61,7 @@ export class HeaderFooterParser {
     if (!target) {
       return undefined;
     }
-    const partPath = resolveWordPart(target);
+    const partPath = target.replace(/^\//, "");
     const cached = cache.get(partPath);
     if (cached) {
       return cached;

@@ -1,4 +1,4 @@
-import { Drawing } from "../model/inline/Drawing";
+import { Drawing, type EmbeddedPicture } from "../model/inline/Drawing";
 import type { AsianLayoutSpec } from "../model/inline/AsianLayout";
 import type { EnclosedSpec } from "../model/inline/EnclosedChar";
 import type { ParagraphAttrs } from "../model/style/ParagraphAttrs";
@@ -9,6 +9,7 @@ import { copyPictureAppearance, type PictureAppearance } from "../model/graphic/
 export interface ClipboardDrawing {
   url?: string;
   sourceUrl?: string;
+  embeddedPicture?: EmbeddedPicture;
   width: number;
   height: number;
   lockAspect?: boolean;
@@ -86,6 +87,7 @@ export function snapshotDrawing(drawing: Drawing): ClipboardDrawing {
   return {
     url: drawing.url,
     sourceUrl: drawing.sourceUrl ?? drawing.url,
+    embeddedPicture: drawing.embeddedPicture,
     width: drawing.width,
     height: drawing.height,
     lockAspect: drawing.lockAspect !== false,
@@ -98,6 +100,7 @@ export function drawingFromSnapshot(snap: ClipboardDrawing): Drawing {
   const drawing = new Drawing();
   drawing.url = snap.url;
   drawing.sourceUrl = snap.sourceUrl ?? snap.url;
+  drawing.embeddedPicture = snap.embeddedPicture;
   drawing.width = snap.width;
   drawing.height = snap.height;
   drawing.position = "inline";

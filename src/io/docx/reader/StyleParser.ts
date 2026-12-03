@@ -1,6 +1,7 @@
 import { StyleSheet, WORD_DEFAULT_PARAGRAPH, WORD_DEFAULT_RUN, type StyleDefinition } from "../../../model/style/StyleSheet";
 import { attr, children, first, parseXml } from "../ooxml/XmlQuery";
 import { ParagraphPropertiesParser } from "./paragraph/ParagraphPropertiesParser";
+import type { ThemeFonts } from "./ThemeFonts";
 import { ParseContext } from "./ParseContext";
 import { RunPropertiesParser } from "./run/RunPropertiesParser";
 import { TableBordersParser } from "./table/TableBordersParser";
@@ -11,11 +12,11 @@ export class StyleParser {
   private runProperties = new RunPropertiesParser();
   private tableBorders = new TableBordersParser();
 
-  parse(xml: string | undefined, hasTheme = false): StyleSheet {
+  parse(xml: string | undefined, theme?: ThemeFonts): StyleSheet {
     const sheet = new StyleSheet();
     if (!xml) {
       sheet.docDefaults = { ...WORD_DEFAULT_PARAGRAPH };
-      if (!hasTheme) sheet.docDefaultRun = { ...WORD_DEFAULT_RUN };
+      if (!theme) sheet.docDefaultRun = { ...WORD_DEFAULT_RUN };
       return sheet;
     }
     const doc = parseXml(xml);
@@ -26,8 +27,8 @@ export class StyleParser {
     if (pPrDefault) {
       sheet.docDefaults = this.paragraphProperties.parse(pPrDefault, emptyCtx);
     }
-    const fallback = !hasTheme && !first(rPrDefault, "w:rFonts") ? WORD_DEFAULT_RUN : undefined;
-    sheet.docDefaultRun = { ...fallback, ...this.runProperties.parse(rPrDefault) };
+    const fallback = !theme && !first(rPrDefault, "w:rFonts") ? WORD_DEFAULT_RUN : undefined;
+    sheet.docDefaultRun = { ...fallback, ...this.runProperties.parse(rPrDefault, theme) };
     for (const style of children(doc.documentElement, "w:style")) {
       const styleId = attr(style, "w:styleId");
       if (!styleId) {
@@ -45,7 +46,7 @@ export class StyleParser {
       }
       const rPr = first(style, "w:rPr");
       if (rPr) {
-        definition.runStyle = this.runProperties.parse(rPr);
+        definition.runStyle = this.runProperties.parse(rPr, theme);
       }
       const tblPr = first(style, "w:tblPr");
       if (tblPr) {
