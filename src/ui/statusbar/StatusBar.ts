@@ -34,6 +34,7 @@ export class StatusBar {
         <button type="button" data-zoom="in" aria-label="放大" title="放大">+</button>
         <button type="button" data-zoom="reset" aria-label="恢复 100% 缩放" title="恢复 100% 缩放"></button>
       </div>
+      <a class="ho-word-statusbar-about" href="./about/" target="_blank" rel="noopener" aria-label="关于 hump Word（在新标签页打开）">关于</a>
       <dialog class="ho-word-statusbar-thanks" aria-label="HumpWord · 彩蛋">
         <h2>你找到了 HumpWord 的彩蛋！</h2>
         <p>感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。</p>

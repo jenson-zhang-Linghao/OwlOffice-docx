@@ -2,7 +2,9 @@
 
 hump Word 是一款在浏览器中运行的 Word 文档查看与编辑器。它按纸张页面呈现正文、表格、图片和页眉页脚，支持打开 `.docx` 和未加密的 Word 97–2003 `.doc`，编辑后保存为 `.docx`。
 
-[在线使用](https://jenson-zhang-linghao.github.io/hump-office-docx/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
+hump Word is an open-source, browser-based DOCX editor and legacy DOC viewer. It opens Word documents locally, supports paginated editing, and saves to DOCX.
+
+[在线使用](https://jenson-zhang-linghao.github.io/hump-office-docx/) · [产品介绍](https://jenson-zhang-linghao.github.io/hump-office-docx/about/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
 
 ## 在线演示
 

@@ -1,6 +1,15 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        editor: resolve(import.meta.dirname, "index.html"),
+        about: resolve(import.meta.dirname, "about/index.html"),
+      },
+    },
+  },
   test: {
     environment: "happy-dom",
     include: ["tests/**/*.test.ts"],

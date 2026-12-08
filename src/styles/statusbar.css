@@ -70,6 +70,15 @@
   font-weight: 600;
 }
 
+.ho-word-statusbar-about {
+  color: #285f9b;
+  text-decoration: none;
+}
+
+.ho-word-statusbar-about:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 .ho-word-statusbar-zoom {
   display: flex;
   align-items: center;
