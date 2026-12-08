@@ -9,7 +9,7 @@ import { CITATION_PROPS_OVERRIDE, CITATION_REL, writeCitationParts } from "../oo
 import { escapeXml } from "../ooxml/XmlEscape";
 import { paragraphIndentXml, paragraphPropertiesXml } from "./paragraph/ParagraphPropertiesWriter";
 import { PartAssets, type WrittenRel } from "./package/PartAssets";
-import { rootRelsXml, stylesXml, wrapDocumentXml, wrapStoryXml } from "./package/DefaultParts";
+import { CORE_PROPS_OVERRIDE, corePropsXml, rootRelsXml, stylesXml, wrapDocumentXml, wrapStoryXml } from "./package/DefaultParts";
 import { RunSerializer } from "./run/RunSerializer";
 import { commentsXml, notesXml } from "./review/ReviewSerializer";
 import { StorySerializer } from "./story/StorySerializer";
@@ -81,11 +81,13 @@ export class DocxWriter {
     });
     const tail = document.sections.length ? bands.filter((part) => part.sectionIndex === lastIndex) : bands;
     const pack = new DocxPackage();
+    const coreProps = corePropsXml(document.props);
     pack.setXml(
       "[Content_Types].xml",
-      this.contentTypes(bands, bodyAssets, !!numberingId, !!settingsId, !!commentsId, !!footnotesId, !!endnotesId, !!citationsId),
+      this.contentTypes(bands, bodyAssets, !!numberingId, !!settingsId, !!commentsId, !!footnotesId, !!endnotesId, !!citationsId, !!coreProps),
     );
-    pack.setXml("_rels/.rels", rootRelsXml());
+    pack.setXml("_rels/.rels", rootRelsXml(!!coreProps));
+    if (coreProps) pack.setXml("docProps/core.xml", coreProps);
     pack.setXml("word/document.xml", wrapDocumentXml(body, this.sectPr(document.lastSection(), tail)));
     const extra = [...bodyAssets.rels];
     if (commentsId) {
@@ -249,6 +251,7 @@ export class DocxWriter {
     footnotes: boolean,
     endnotes: boolean,
     citations: boolean,
+    hasCoreProps: boolean,
   ): string {
     const defaults = new Map<string, string>([
       ["rels", "application/vnd.openxmlformats-package.relationships+xml"],
@@ -267,6 +270,7 @@ export class DocxWriter {
       `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`,
       `<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`,
     ];
+    if (hasCoreProps) overrides.push(CORE_PROPS_OVERRIDE);
     for (const part of assets) {
       for (const object of part.objects) {
         overrides.push(`<Override PartName="/${object.path}" ContentType="${escapeXml(object.contentType)}"/>`);

@@ -1,3 +1,4 @@
+import { localize, t } from "../locale";
 import type { StorySource } from "../../edit/Find";
 import type { EditImpact } from "../../edit/EditImpact";
 import type { PageRange } from "../../editor/StoryEditor";
@@ -62,7 +63,8 @@ export class CommentMargin {
     private readonly navigate: (id: string) => void,
   ) {
     this.el.className = "ho-word-comment-margin";
-    this.el.setAttribute("aria-label", "页面批注");
+    this.el.dataset.l10nAriaLabel = "页面批注";
+    localize(this.el);
     this.el.hidden = true;
     this.el.addEventListener("pointerdown", (event) => event.stopPropagation());
     this.el.addEventListener("contextmenu", (event) => event.stopPropagation());
@@ -147,15 +149,16 @@ export class CommentMargin {
     const form = document.createElement("form");
     form.className = "ho-word-comment-card ho-word-comment-draft";
     form.dataset.commentForm = "";
-    form.setAttribute("aria-label", "新建批注");
+    form.dataset.l10nAriaLabel = "新建批注";
     form.innerHTML = `
       <div class="ho-word-comment-draft-header">
-        <strong>新建批注</strong>
-        <button type="button" aria-label="取消批注" title="取消批注">×</button>
+        <strong data-l10n="新建批注"></strong>
+        <button type="button" data-l10n-aria-label="取消批注" data-l10n-title="取消批注">×</button>
       </div>
-      <textarea data-comment-text aria-label="批注内容" placeholder="输入批注"></textarea>
-      <span class="ho-word-comment-draft-error" role="status" hidden></span>
-      <button type="submit" disabled>提交批注</button>`;
+      <textarea data-comment-text data-l10n-aria-label="批注内容" data-l10n-placeholder="输入批注"></textarea>
+      <span class="ho-word-comment-draft-error" role="status" data-l10n="批注的位置已失效，可以复制内容后到新的位置添加。" hidden></span>
+      <button type="submit" data-l10n="提交批注" disabled></button>`;
+    localize(form);
     const input = form.querySelector("textarea")!;
     const send = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     const error = form.querySelector<HTMLElement>('[role="status"]')!;
@@ -180,7 +183,6 @@ export class CommentMargin {
       event.preventDefault();
       const value = input.value.trim();
       if (value && !submit(value)) {
-        error.textContent = "批注的位置已失效，可以复制内容后到新的位置添加。";
         error.hidden = false;
         const page = this.draftPage === undefined ? undefined : this.rendered.get(this.draftPage);
         if (page) this.positionCards(page);
@@ -190,6 +192,12 @@ export class CommentMargin {
     this.draft = { anchor, form, input };
     this.placementDirty = true;
     this.el.hidden = false;
+  }
+
+  refreshLocale(): void {
+    localize(this.el);
+    if (this.draft) localize(this.draft.form);
+    this.invalidate();
   }
 
   closeDraft(): boolean {
@@ -374,7 +382,7 @@ export class CommentMargin {
     const el = document.createElement("section");
     el.className = "ho-word-comment-page";
     el.dataset.commentPage = String(index + 1);
-    el.setAttribute("aria-label", `第 ${index + 1} 页批注`);
+    el.setAttribute("aria-label", t("第 {page} 页批注", { page: index + 1 }));
     el.style.width = `${width}px`;
     el.style.height = `${height}px`;
     const cards = items.map((item) => {
@@ -390,7 +398,8 @@ export class CommentMargin {
       card.disabled = !anchored;
       const author = document.createElement("span");
       author.className = "ho-word-comment-author";
-      author.textContent = anchored ? (comment.author || "批注") : `${comment.author || "批注"} · 未定位`;
+      const name = comment.author || t("批注");
+      author.textContent = anchored ? name : t("{author} · 未定位", { author: name });
       const text = document.createElement("span");
       text.className = "ho-word-comment-content";
       text.textContent = comment.text;

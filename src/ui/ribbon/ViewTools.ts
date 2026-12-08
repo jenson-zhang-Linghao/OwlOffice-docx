@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { Workspace } from "../workspace/Workspace";
 import { RibbonIcons } from "./RibbonIcons";
 
@@ -7,25 +8,25 @@ export type ViewHost = Pick<Workspace, "viewState" | "toggleNavigationPane" | "s
 export function viewMarkup(): string {
   return `
     <div class="ho-word-ribbon-page ho-word-view-page" data-page="view" hidden>
-      <section class="ho-word-group" role="group" aria-label="视图">
+      <section class="ho-word-group" role="group" aria-label="${t("视图")}">
         <div class="ho-word-group-body">
-          ${button("headings", "大纲", RibbonIcons.wordCount)}
-          ${button("focus", "专注", RibbonIcons.selectionPane, true)}
+          ${button("headings", t("大纲"), RibbonIcons.wordCount)}
+          ${button("focus", t("专注"), RibbonIcons.selectionPane, true)}
         </div>
       </section>
-      <section class="ho-word-group" role="group" aria-label="显示">
+      <section class="ho-word-group" role="group" aria-label="${t("显示")}">
         <div class="ho-word-view-options">
-          <label><input type="checkbox" data-view-option="ruler">标尺</label>
-          <label><input type="checkbox" data-view-option="grid">网格线</label>
-          <label><input type="checkbox" data-view-option="navigation">导航窗格</label>
+          <label><input type="checkbox" data-view-option="ruler">${t("标尺")}</label>
+          <label><input type="checkbox" data-view-option="grid">${t("网格线")}</label>
+          <label><input type="checkbox" data-view-option="navigation">${t("导航窗格")}</label>
         </div>
       </section>
-      <section class="ho-word-group" role="group" aria-label="缩放">
+      <section class="ho-word-group" role="group" aria-label="${t("缩放")}">
         <div class="ho-word-group-body">
-          ${button("zoom", "缩放", RibbonIcons.find)}
+          ${button("zoom", t("缩放"), RibbonIcons.find)}
           ${button("actual", "100%", RibbonIcons.pageNumber, true)}
-          ${button("page", "单页", RibbonIcons.blankPage, true)}
-          ${button("width", "页宽", RibbonIcons.alignObjects, true)}
+          ${button("page", t("单页"), RibbonIcons.blankPage, true)}
+          ${button("width", t("页宽"), RibbonIcons.alignObjects, true)}
         </div>
       </section>
     </div>`;
@@ -44,12 +45,12 @@ export class ViewTools {
     this.panel.addEventListener("click", this.onClick);
     this.panel.addEventListener("change", this.onChange);
     this.zoom.className = "ho-word-reference-dialog";
-    this.zoom.setAttribute("aria-label", "缩放");
+    this.zoom.setAttribute("aria-label", t("缩放"));
     this.zoom.innerHTML = `
-      <h2>缩放</h2>
+      <h2>${t("缩放")}</h2>
       <form>
-        <div class="ho-word-reference-fields"><label>缩放比例（%）<input type="number" min="25" max="200" step="1" required></label></div>
-        <div class="ho-word-reference-actions"><button type="button">取消</button><button type="submit">确定</button></div>
+        <div class="ho-word-reference-fields"><label>${t("缩放比例（%）")}<input type="number" min="25" max="200" step="1" required></label></div>
+        <div class="ho-word-reference-actions"><button type="button">${t("取消")}</button><button type="submit">${t("确定")}</button></div>
       </form>`;
     this.zoom.querySelector('button[type="button"]')!.addEventListener("click", () => this.zoom.close());
     this.zoom.querySelector("form")!.addEventListener("submit", (event) => {

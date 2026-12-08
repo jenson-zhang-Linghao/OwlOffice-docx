@@ -1,3 +1,4 @@
+import { currentLocale, initialLocale, saveLocale, setLocale, t, type Locale } from "./ui/locale";
 import { DocReader } from "./io/doc/DocReader";
 import { DocxReader } from "./io/docx/reader/DocxReader";
 import { Ribbon } from "./ui/ribbon/Ribbon";
@@ -17,6 +18,8 @@ if (!app) {
   throw new Error("missing #app");
 }
 
+setLocale(initialLocale(new URL(location.href), navigator.languages));
+
 app.className = "ho-word-app";
 app.innerHTML = `
   <div id="ribbon"></div>
@@ -25,12 +28,12 @@ app.innerHTML = `
   <input id="replace-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
   <div id="open-feedback" class="ho-word-open-feedback" role="status" hidden></div>
   <div class="ho-word-open-progress" role="status" hidden>
-    <strong>正在打开文档…</strong>
+    <strong>${t("正在打开文档…")}</strong>
     <span class="ho-word-open-name"></span>
-    <progress aria-label="正在打开文档"></progress>
+    <progress aria-label="${t("正在打开文档")}"></progress>
   </div>
   <div id="workspace"></div>
-  <footer id="statusbar" aria-label="文档状态"></footer>
+  <footer id="statusbar" aria-label="${t("文档状态")}"></footer>
 `;
 
 const ribbonHost = app.querySelector<HTMLElement>("#ribbon");
@@ -54,11 +57,13 @@ const documentFontsReady = Promise.allSettled(document.fonts ? [
 ] : []);
 const workspace = new Workspace(workspaceHost);
 let replaceImageTarget: Drawing | undefined;
-new StatusBar(statusHost, workspace);
-let caption = "未命名文档";
+let statusBar = new StatusBar(statusHost, workspace);
+let caption: string | undefined;
+let renderOpenFeedback = () => "";
 let openRequest = 0;
 
 const ribbon = new Ribbon(ribbonHost, {
+  changeLocale,
   references: workspace,
   view: workspace,
   applyFormat: (action) => workspace.applyFormat(action),
@@ -83,9 +88,9 @@ const ribbon = new Ribbon(ribbonHost, {
   newBlank: () => {
     openRequest++;
     setOpenProgress();
-    caption = "未命名文档";
-    showOpenFeedback("");
-    workspace.newBlank();
+    caption = undefined;
+    showOpenFeedback();
+    workspace.newBlank(currentLocale());
   },
   openFile: () => fileInput.click(),
   saveFile: () => {
@@ -172,19 +177,20 @@ const ribbon = new Ribbon(ribbonHost, {
   replaceMatch: (query, replacement) => workspace.replaceMatch(query, replacement),
   replaceAllMatches: (query, replacement) => workspace.replaceAllMatches(query, replacement),
   closeFind: () => workspace.closeFind(),
-  formatState: () => workspace.formatState(caption),
+  formatState: () => workspace.formatState(documentCaption()),
 });
 workspace.onUi((revealTableLayout) => ribbon.sync(revealTableLayout));
 workspace.onFindRequest((replace) => ribbon.openFind(replace));
 workspace.onSave(() => {
   void downloadDocx();
 });
-workspace.newBlank();
+syncAppLanguage();
+workspace.newBlank(currentLocale());
 
 const demoName = new URLSearchParams(location.search).get("demo");
 const demo = DEMO_DOCUMENTS.find(({ id }) => id === demoName);
 if (demo) {
-  void openDemo(demo.file);
+  void openDemo(currentLocale() === "en" && "englishFile" in demo ? demo.englishFile : demo.file);
 }
 
 async function downloadDocx(): Promise<void> {
@@ -192,6 +198,7 @@ async function downloadDocx(): Promise<void> {
   const blob = new Blob([data], {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
+  const caption = documentCaption();
   const name = caption.toLowerCase().endsWith(".docx") ? caption : `${caption.replace(/\.doc$/i, "")}.docx`;
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -255,7 +262,7 @@ replaceImageInput.addEventListener("change", async () => {
   replaceImageTarget = undefined;
   replaceImageInput.value = "";
   if (file && !await workspace.replacePictureFile(file, target)) {
-    ribbon.showPictureFeedback("无法更改图片，请确认原图片仍处于选中状态。");
+    ribbon.showPictureFeedback(t("无法更改图片，请确认原图片仍处于选中状态。"));
   }
 });
 
@@ -269,7 +276,7 @@ async function openDemo(name: string): Promise<void> {
 
 async function openNamedDocument(name: string, read: () => Promise<ArrayBuffer>): Promise<void> {
   const request = ++openRequest;
-  showOpenFeedback("");
+  showOpenFeedback();
   setOpenProgress(name);
   try {
     const [data] = await Promise.all([read(), paintOpenProgress(), documentFontsReady]);
@@ -278,14 +285,20 @@ async function openNamedDocument(name: string, read: () => Promise<ArrayBuffer>)
     const document = legacy?.document ?? await new DocxReader().read(data);
     if (request !== openRequest) return;
     document.fileName = name;
-    workspace.load(document);
+    workspace.load(document, currentLocale());
     caption = name;
     const warnings = legacy?.warnings;
-    showOpenFeedback(warnings?.length ? `已导入旧版 Word 文档。${warnings.join("、")}可能不完整。` : "");
+    if (warnings?.length) {
+      showOpenFeedback(() => t("已导入旧版 Word 文档。{warnings}可能不完整。", {
+        warnings: currentLocale() === "en" ? new Intl.ListFormat("en").format(warnings.map((warning) => t(warning))) : warnings.join("、"),
+      }));
+    }
     ribbon.sync();
   } catch (error) {
     if (request === openRequest) {
-      showOpenFeedback(`无法打开 ${name}。${error instanceof Error ? error.message : "读取文档失败"}`);
+      showOpenFeedback(() => t("无法打开 {name}。{detail}", {
+        name, detail: t(error instanceof Error ? error.message : "读取文档失败"),
+      }));
     }
   } finally {
     if (request === openRequest) setOpenProgress();
@@ -320,8 +333,39 @@ function paintOpenProgress(): Promise<void> {
   });
 }
 
-function showOpenFeedback(message: string): void {
+function documentCaption(): string {
+  return caption ?? t("未命名文档");
+}
+
+function changeLocale(locale: Locale): void {
+  if (locale === currentLocale()) return;
+  setLocale(locale);
+  saveLocale(locale);
+  const url = new URL(location.href);
+  url.searchParams.set("lang", locale);
+  window.history.replaceState(window.history.state, "", url);
+  syncAppLanguage();
+  ribbon.refreshLocale();
+  if (statusHost) {
+    statusBar.dispose();
+    statusBar = new StatusBar(statusHost, workspace);
+  }
+  workspace.refreshLocale();
+}
+
+function syncAppLanguage(): void {
+  document.documentElement.lang = currentLocale();
+  document.title = t("hump Word · 开源在线 DOC/DOCX 编辑器");
+  openProgress.querySelector("strong")!.textContent = t("正在打开文档…");
+  openProgress.querySelector("progress")!.setAttribute("aria-label", t("正在打开文档"));
+  statusHost?.setAttribute("aria-label", t("文档状态"));
+  showOpenFeedback(renderOpenFeedback);
+}
+
+function showOpenFeedback(render = () => ""): void {
+  renderOpenFeedback = render;
   if (!openFeedback) return;
+  const message = render();
   openFeedback.textContent = message;
   openFeedback.hidden = !message;
 }

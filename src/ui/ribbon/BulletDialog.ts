@@ -1,3 +1,4 @@
+import { t } from "../locale";
 const CUSTOM_SYMBOLS = [
   "●",
   "○",
@@ -39,28 +40,28 @@ export class BulletDialog {
     this.root.className = "ho-word-color-dialog ho-word-bullet-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card ho-word-bullet-card" role="dialog" aria-label="定义新项目符号">
-        <div class="ho-word-color-title">定义新项目符号</div>
+      <div class="ho-word-color-card ho-word-bullet-card" role="dialog" aria-label="${t("定义新项目符号")}">
+        <div class="ho-word-color-title">${t("定义新项目符号")}</div>
         <div class="ho-word-bullet-dialog-row">
-          <label>符号字符：
-            <input type="text" maxlength="4" data-bullet-input placeholder="如 ★" />
+          <label>${t("符号字符：")}
+            <input type="text" maxlength="4" data-bullet-input placeholder="${t("如 ★")}" />
           </label>
         </div>
         <div class="ho-word-bullet-dialog-grid" data-bullet-choices>
           ${CUSTOM_SYMBOLS.map((glyph) => `<button type="button" data-bullet-choice="${glyph}">${glyph}</button>`).join("")}
         </div>
         <div class="ho-word-bullet-preview">
-          <span class="ho-word-bullet-preview-label">预览</span>
+          <span class="ho-word-bullet-preview-label">${t("预览")}</span>
           <div class="ho-word-bullet-preview-box">
             <span data-bullet-preview-glyph>●</span>
-            <span>项目符号示例文本</span>
+            <span>${t("项目符号示例文本")}</span>
           </div>
         </div>
         <div class="ho-word-color-foot">
           <div></div>
           <div class="ho-word-color-actions">
-            <button type="button" data-bullet-ok>确定</button>
-            <button type="button" data-bullet-cancel>取消</button>
+            <button type="button" data-bullet-ok>${t("确定")}</button>
+            <button type="button" data-bullet-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -105,6 +106,11 @@ export class BulletDialog {
     this.root.hidden = false;
     this.input.focus();
     this.input.select();
+  }
+
+  dispose(): void {
+    this.close();
+    this.root.remove();
   }
 
   close(): void {

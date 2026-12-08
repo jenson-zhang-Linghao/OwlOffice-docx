@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import { PICTURE_STYLES, type PictureAppearanceAction, type PictureStyle } from "../../model/graphic/PictureAppearance";
 
 const icons = {
@@ -11,29 +12,29 @@ const icons = {
 };
 
 export function pictureAdjustmentMarkup(): string {
-  return group("调整", `
-    ${dropdown("更正", icons.correction, `
-      ${item("原始亮度和对比度", "correction:0:0")}
-      ${item("提亮", "correction:0.2:0")}
-      ${item("降低亮度", "correction:-0.2:0")}
-      ${item("增强对比度", "correction:0:0.25")}
-      ${item("降低对比度", "correction:0:-0.2")}
+  return group(t("调整"), `
+    ${dropdown(t("更正"), icons.correction, `
+      ${item(t("原始亮度和对比度"), "correction:0:0")}
+      ${item(t("提亮"), "correction:0.2:0")}
+      ${item(t("降低亮度"), "correction:-0.2:0")}
+      ${item(t("增强对比度"), "correction:0:0.25")}
+      ${item(t("降低对比度"), "correction:0:-0.2")}
     `)}
-    ${dropdown("颜色", icons.color, `
-      ${item("原始颜色", "color:original")}
-      ${item("灰度", "color:gray")}
-      ${item("黑白", "color:mono")}
+    ${dropdown(t("颜色"), icons.color, `
+      ${item(t("原始颜色"), "color:original")}
+      ${item(t("灰度"), "color:gray")}
+      ${item(t("黑白"), "color:mono")}
     `)}
-    ${dropdown("透明度", icons.opacity, [0, 15, 30, 50, 75].map((v) => item(`${v}%`, `opacity:${v}`)).join(""))}
-    ${dropdown("更多", icons.more, `
-      <button type="button" data-picture-file="replace">更改图片…</button>
-      <button type="button" data-picture-file="compress">压缩图片（150 ppi）</button>
-      <button type="button" data-picture-file="remove-background">删除纯色背景</button>
+    ${dropdown(t("透明度"), icons.opacity, [0, 15, 30, 50, 75].map((v) => item(`${v}%`, `opacity:${v}`)).join(""))}
+    ${dropdown(t("更多"), icons.more, `
+      <button type="button" data-picture-file="replace">${t("更改图片…")}</button>
+      <button type="button" data-picture-file="compress">${t("压缩图片（150 ppi）")}</button>
+      <button type="button" data-picture-file="remove-background">${t("删除纯色背景")}</button>
       <div class="ho-word-border-split" role="separator"></div>
-      ${item("重置图片格式", "reset")}
-      <form class="ho-picture-form" data-picture-form="description" aria-label="替代文字">
-        <label>替代文字<textarea name="text" rows="2" maxlength="1000"></textarea></label>
-        <button type="submit" data-picture-format="description">应用</button>
+      ${item(t("重置图片格式"), "reset")}
+      <form class="ho-picture-form" data-picture-form="description" aria-label="${t("替代文字")}">
+        <label>${t("替代文字")}<textarea name="text" rows="2" maxlength="1000"></textarea></label>
+        <button type="submit" data-picture-format="description">${t("应用")}</button>
       </form>
     `)}
   `);
@@ -41,19 +42,19 @@ export function pictureAdjustmentMarkup(): string {
 
 export function pictureStylesMarkup(): string {
   const styles = Object.entries(PICTURE_STYLES).map(([name, preset]) =>
-    `<button type="button" class="ho-picture-swatch" data-picture-format="style:${name}" title="${preset.label}" aria-label="${preset.label}" aria-pressed="false"><img alt="" /></button>`).join("");
-  return group("图片样式", `
-    <div class="ho-picture-styles" role="group" aria-label="图片预设样式">${styles}</div>
+    `<button type="button" class="ho-picture-swatch" data-picture-format="style:${name}" title="${t(preset.label)}" aria-label="${t(preset.label)}" aria-pressed="false"><img alt="" /></button>`).join("");
+  return group(t("图片样式"), `
+    <div class="ho-picture-styles" role="group" aria-label="${t("图片预设样式")}">${styles}</div>
     <div class="ho-picture-appearance-options">
-      ${dropdown("边框", icons.frame, `
-        ${item("无边框", "border:none")}
-        ${item("深色 · 1.5 磅", "border:#26394e:2")}
-        ${item("白色 · 3 磅", "border:#ffffff:4")}
-        ${item("蓝色 · 2.25 磅", "border:#2b579a:3")}
+      ${dropdown(t("边框"), icons.frame, `
+        ${item(t("无边框"), "border:none")}
+        ${item(t("深色 · 1.5 磅"), "border:#26394e:2")}
+        ${item(t("白色 · 3 磅"), "border:#ffffff:4")}
+        ${item(t("蓝色 · 2.25 磅"), "border:#2b579a:3")}
       `)}
-      ${dropdown("效果", icons.effect, `
-        ${item("无阴影", "shadow:off")}
-        ${item("柔和阴影", "shadow:on")}
+      ${dropdown(t("效果"), icons.effect, `
+        ${item(t("无阴影"), "shadow:off")}
+        ${item(t("柔和阴影"), "shadow:on")}
       `)}
     </div>
   `);
@@ -61,16 +62,16 @@ export function pictureStylesMarkup(): string {
 
 export function pictureCropMarkup(): string {
   return `<div data-picture-image-tool hidden>
-    ${dropdown("裁剪", icons.crop, `
-      ${item("裁为正方形（1:1）", "ratio:1")}
-      ${item("裁为横向（4:3）", "ratio:1.3333333333333333")}
-      ${item("裁为宽屏（16:9）", "ratio:1.7777777777777777")}
-      ${item("裁为纵向（3:4）", "ratio:0.75")}
-      ${item("取消裁剪", "crop:none")}
-      <form class="ho-picture-form" data-picture-form="crop" aria-label="精确裁剪">
+    ${dropdown(t("裁剪"), icons.crop, `
+      ${item(t("裁为正方形（1:1）"), "ratio:1")}
+      ${item(t("裁为横向（4:3）"), "ratio:1.3333333333333333")}
+      ${item(t("裁为宽屏（16:9）"), "ratio:1.7777777777777777")}
+      ${item(t("裁为纵向（3:4）"), "ratio:0.75")}
+      ${item(t("取消裁剪"), "crop:none")}
+      <form class="ho-picture-form" data-picture-form="crop" aria-label="${t("精确裁剪")}">
         ${Object.entries({ left: "左侧", right: "右侧", top: "上侧", bottom: "下侧" }).map(([side, label]) =>
-          `<label>${label}<input name="${side}" type="number" min="0" max="95" step="any" required aria-label="${label}裁剪百分比" /><span>%</span></label>`).join("")}
-        <button type="submit" data-picture-format="crop">应用裁剪</button>
+          `<label>${t(label)}<input name="${side}" type="number" min="0" max="95" step="any" required aria-label="${t("{label}裁剪百分比", { label: t(label) })}" /><span>%</span></label>`).join("")}
+        <button type="submit" data-picture-format="crop">${t("应用裁剪")}</button>
       </form>
     `)}
   </div>`;

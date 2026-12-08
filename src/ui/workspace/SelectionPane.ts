@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { Drawing } from "../../model/inline/Drawing";
 import { shapePresetLabel } from "../../model/graphic/Shape";
 import type { PictureBox } from "../../selection/HitTester";
@@ -28,7 +29,6 @@ export class SelectionPane {
   constructor(private readonly host: SelectionPaneHost) {
     this.el = document.createElement("aside");
     this.el.className = "ho-word-selection-pane";
-    this.el.setAttribute("aria-label", "选择窗格");
     this.el.hidden = true;
     this.el.addEventListener("click", this.onClick);
     this.render();
@@ -57,7 +57,13 @@ export class SelectionPane {
     this.render();
   }
 
+  refreshLocale(): void {
+    this.sync();
+    if (!this.openState) this.render();
+  }
+
   private render(): void {
+    this.el.setAttribute("aria-label", t("选择窗格"));
     const selected = this.currentItems.find((item) => item.selected && item.canReorder);
     const listHtml = this.currentItems.length
       ? this.currentItems
@@ -70,25 +76,25 @@ export class SelectionPane {
               .filter(Boolean)
               .join(" ");
             const eyeIcon = item.hidden ? RibbonIcons.eyeClosed : RibbonIcons.eyeOpen;
-            const eyeTitle = item.hidden ? "显示对象" : "隐藏对象";
+            const eyeTitle = item.hidden ? t("显示对象") : t("隐藏对象");
             return `<div class="${cls}" data-pane-index="${index}">
               <button type="button" class="ho-word-pane-select" data-pane-select="${index}" title="${escapeAttr(item.label)}">${escapeHtml(item.label)}</button>
               <button type="button" class="ho-word-pane-vis" data-pane-vis="${index}" aria-label="${eyeTitle}" aria-pressed="${!item.hidden}" title="${eyeTitle}">${eyeIcon}</button>
             </div>`;
           })
           .join("")
-      : `<div class="ho-word-pane-empty">当前文档中没有形状、文本框或图片</div>`;
+      : `<div class="ho-word-pane-empty">${t("当前文档中没有形状、文本框或图片")}</div>`;
 
     this.el.innerHTML = `
       <div class="ho-word-pane-header">
-        <span>选择窗格</span>
-        <button type="button" class="ho-word-pane-close" data-pane-close aria-label="关闭选择窗格" title="关闭">×</button>
+        <span>${t("选择窗格")}</span>
+        <button type="button" class="ho-word-pane-close" data-pane-close aria-label="${t("关闭选择窗格")}" title="${t("关闭")}">×</button>
       </div>
       <div class="ho-word-pane-actions">
-        <button type="button" data-pane-show-all ${this.currentItems.length ? "" : "disabled"}>全部显示</button>
-        <button type="button" data-pane-hide-all ${this.currentItems.length ? "" : "disabled"}>全部隐藏</button>
-        <button type="button" data-pane-up title="上移一层" ${selected ? "" : "disabled"}>↑</button>
-        <button type="button" data-pane-down title="下移一层" ${selected ? "" : "disabled"}>↓</button>
+        <button type="button" data-pane-show-all ${this.currentItems.length ? "" : "disabled"}>${t("全部显示")}</button>
+        <button type="button" data-pane-hide-all ${this.currentItems.length ? "" : "disabled"}>${t("全部隐藏")}</button>
+        <button type="button" data-pane-up title="${t("上移一层")}" ${selected ? "" : "disabled"}>↑</button>
+        <button type="button" data-pane-down title="${t("下移一层")}" ${selected ? "" : "disabled"}>↓</button>
       </div>
       <div class="ho-word-pane-list" role="list">${listHtml}</div>
     `;
@@ -148,12 +154,12 @@ export function selectionPaneLabel(drawing: Drawing, index: number): string {
     return drawing.name.trim();
   }
   if (drawing.shape?.text) {
-    return `文本框 ${index}`;
+    return t("文本框 {index}", { index });
   }
   if (drawing.shape) {
-    return `${shapePresetLabel(drawing.shape.preset)} ${index}`;
+    return `${t(shapePresetLabel(drawing.shape.preset))} ${index}`;
   }
-  return `图片 ${index}`;
+  return t("图片 {index}", { index });
 }
 
 function escapeHtml(value: string): string {

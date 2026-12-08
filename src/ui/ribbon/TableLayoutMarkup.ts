@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { CellHorizontal, CellVertical, TableAutoFit, TableCommandName, TableLayoutAction, TableSelection } from "../../edit/TableLayout";
 import type { TableDirection, TableFunction } from "../../model/table/TableFormula";
 import { cmToPx } from "../../shared/units";
@@ -36,53 +37,53 @@ const icons = {
 export function tableLayoutMarkup(borderMenu: string): string {
   return `
     <div class="ho-word-ribbon-page ho-word-table-layout" data-page="table" hidden>
-      ${group("选择与行列", `
-        ${drop("选择", icons.select, `
-          ${item("选择单元格", "select:cell", groups.cell)}
-          ${item("选择行", "select:row", groups.row)}
-          ${item("选择列", "select:column", groups.column)}
-          ${item("选择整张表格", "select:table", groups.table)}
+      ${group(t("选择与行列"), `
+        ${drop(t("选择"), icons.select, `
+          ${item(t("选择单元格"), "select:cell", groups.cell)}
+          ${item(t("选择行"), "select:row", groups.row)}
+          ${item(t("选择列"), "select:column", groups.column)}
+          ${item(t("选择整张表格"), "select:table", groups.table)}
         `)}
-        ${drop("删除", icons.delete, `
-          ${item("删除所选行", "delete-row", groups.row)}
-          ${item("删除所选列", "delete-column", groups.column)}
-          ${item("删除整张表格", "delete-table", icons.delete)}
+        ${drop(t("删除"), icons.delete, `
+          ${item(t("删除所选行"), "delete-row", groups.row)}
+          ${item(t("删除所选列"), "delete-column", groups.column)}
+          ${item(t("删除整张表格"), "delete-table", icons.delete)}
         `)}
-        <div class="ho-table-insert" aria-label="插入行或列">
-          ${button("上方插行", "insert-above", icons.above)}
-          ${button("下方插行", "insert-below", icons.below)}
-          ${button("左侧插列", "insert-left", icons.left)}
-          ${button("右侧插列", "insert-right", icons.right)}
+        <div class="ho-table-insert" aria-label="${t("插入行或列")}">
+          ${button(t("上方插行"), "insert-above", icons.above)}
+          ${button(t("下方插行"), "insert-below", icons.below)}
+          ${button(t("左侧插列"), "insert-left", icons.left)}
+          ${button(t("右侧插列"), "insert-right", icons.right)}
         </div>
       `)}
-      ${group("单元格", `
-        ${button("合并单元格", "merge", icons.merge, 'title="合并矩形选区中的单元格"')}
-        ${drop("拆分单元格", icons.split, splitForm(), "split-selection")}
+      ${group(t("单元格"), `
+        ${button(t("合并单元格"), "merge", icons.merge, `title="${t("合并矩形选区中的单元格")}"`)}
+        ${drop(t("拆分单元格"), icons.split, splitForm(), "split-selection")}
       `)}
-      ${group("尺寸", `
-        ${drop("自动调整", icons.fit, `
-          ${item("根据内容调整列宽", "autofit:contents", icons.fit)}
-          ${item("适应版心宽度", "autofit:window", groups.table)}
-          ${item("固定当前列宽", "autofit:fixed", groups.column)}
+      ${group(t("尺寸"), `
+        ${drop(t("自动调整"), icons.fit, `
+          ${item(t("根据内容调整列宽"), "autofit:contents", icons.fit)}
+          ${item(t("适应版心宽度"), "autofit:window", groups.table)}
+          ${item(t("固定当前列宽"), "autofit:fixed", groups.column)}
         `)}
         <div class="ho-table-dimensions">
-          ${dimension("行高", "height")}
-          ${dimension("列宽", "width")}
+          ${dimension(t("行高"), "height")}
+          ${dimension(t("列宽"), "width")}
         </div>
         <div class="ho-table-distribute">
-          ${button("平均分布行", "distribute-rows", groups.row)}
-          ${button("平均分布列", "distribute-columns", groups.column)}
+          ${button(t("平均分布行"), "distribute-rows", groups.row)}
+          ${button(t("平均分布列"), "distribute-columns", groups.column)}
         </div>
       `)}
-      ${group("对齐与边框", `
-        <div class="ho-table-alignment" role="group" aria-label="单元格对齐">
+      ${group(t("对齐与边框"), `
+        <div class="ho-table-alignment" role="group" aria-label="${t("单元格对齐")}">
           ${alignments()}
         </div>
         ${borderMenu}
       `)}
-      ${group("表格", `
-        ${button("重复标题行", "repeat-header", icons.header, 'aria-pressed="false" title="从第一行开始选择需要在后续页面重复的标题行"')}
-        ${drop("更多", icons.more, moreCommands(), undefined, 'data-table-more')}
+      ${group(t("表格"), `
+        ${button(t("重复标题行"), "repeat-header", icons.header, `aria-pressed="false" title="${t("从第一行开始选择需要在后续页面重复的标题行")}"`)}
+        ${drop(t("更多"), icons.more, moreCommands(), undefined, 'data-table-more')}
       `)}
     </div>`;
 }
@@ -141,25 +142,25 @@ function item(label: string, action: string, icon = "", attributes = ""): string
 
 function moreCommands(): string {
   return `
-    ${section("表格属性", icons.properties, propertiesForm())}
-    ${section("单元格边距", icons.margins, marginsForm())}
-    ${section("文字方向", icons.direction, `
-      ${item("横排", "direction:horizontal", "", 'aria-pressed="false"')}
-      ${item("竖排", "direction:vertical", "", 'aria-pressed="false" title="适用于文字单元格"')}
+    ${section(t("表格属性"), icons.properties, propertiesForm())}
+    ${section(t("单元格边距"), icons.margins, marginsForm())}
+    ${section(t("文字方向"), icons.direction, `
+      ${item(t("横排"), "direction:horizontal", "", 'aria-pressed="false"')}
+      ${item(t("竖排"), "direction:vertical", "", `aria-pressed="false" title="${t("适用于文字单元格")}"`)}
     `)}
     <div class="ho-word-border-split" role="separator"></div>
-    ${item("查看网格线", "gridlines", icons.grid, 'aria-pressed="false" title="显示或隐藏辅助网格线"')}
-    ${item("绘制表格", "draw-table", icons.draw, 'aria-pressed="false" title="在已有单元格内画分隔线"')}
-    ${item("橡皮擦", "erase-table", icons.erase, 'aria-pressed="false" title="擦除相邻单元格之间的分隔线"')}
-    ${item("拆分表格", "split-table", icons.splitTable, 'title="在所选行之前拆分表格"')}
+    ${item(t("查看网格线"), "gridlines", icons.grid, `aria-pressed="false" title="${t("显示或隐藏辅助网格线")}"`)}
+    ${item(t("绘制表格"), "draw-table", icons.draw, `aria-pressed="false" title="${t("在已有单元格内画分隔线")}"`)}
+    ${item(t("橡皮擦"), "erase-table", icons.erase, `aria-pressed="false" title="${t("擦除相邻单元格之间的分隔线")}"`)}
+    ${item(t("拆分表格"), "split-table", icons.splitTable, `title="${t("在所选行之前拆分表格")}"`)}
     <div class="ho-word-border-split" role="separator"></div>
-    <button type="button" data-act="sort" data-table-availability="sort">${RibbonIcons.sort}排序</button>
-    ${section("转换为文本", icons.convert, `
-      ${item("用制表符分隔", "convert:tab")}
-      ${item("用逗号分隔", "convert:comma")}
-      ${item("每个单元格换行", "convert:paragraph")}
+    <button type="button" data-act="sort" data-table-availability="sort">${RibbonIcons.sort}${t("排序")}</button>
+    ${section(t("转换为文本"), icons.convert, `
+      ${item(t("用制表符分隔"), "convert:tab")}
+      ${item(t("用逗号分隔"), "convert:comma")}
+      ${item(t("每个单元格换行"), "convert:paragraph")}
     `, "convert")}
-    ${section("公式", icons.formula, formulaForm(), "formula")}
+    ${section(t("公式"), icons.formula, formulaForm(), "formula")}
   `;
 }
 
@@ -172,13 +173,15 @@ function section(label: string, icon: string, content: string, availability?: st
 }
 
 function dimension(label: string, name: string): string {
-  return `<label>${label}<input type="number" data-table-dimension="${name}" aria-label="${label}（厘米）" min="0.01" step="0.01" /> cm</label>`;
+  return `<label>${t(label)}<input type="number" data-table-dimension="${name}" aria-label="${t("{label}（厘米）", { label: t(label) })}" min="0.01" step="0.01" /> cm</label>`;
 }
 
 function alignments(): string {
   return (["top", "center", "bottom"] as const).map((v, row) =>
     (["left", "center", "right"] as const).map((h, col) => {
-      const label = ["顶端", "垂直居中", "底端"][row] + ["左对齐", "水平居中", "右对齐"][col];
+      const vertical = ["顶端", "垂直居中", "底端"][row];
+      const horizontal = ["左对齐", "水平居中", "右对齐"][col];
+      const label = t("{vertical}{horizontal}", { vertical: t(vertical), horizontal: t(horizontal) });
       const x = 5 + col * 3;
       const y = 7 + row * 4;
       return `<button type="button" aria-pressed="false" aria-label="${label}" title="${label}" data-table-tool="align:${h}:${v}">
@@ -188,38 +191,38 @@ function alignments(): string {
 }
 
 function propertiesForm(): string {
-  return `<form class="ho-table-form" data-table-form="properties" aria-label="表格属性">
-    <label>表格对齐<select name="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
-    <label>表格宽度<input name="width" type="number" min="0.01" step="any" aria-label="表格宽度（厘米）" /><span>cm</span></label>
-    <label>行高规则<select name="rule"><option value="auto">自动</option><option value="atLeast">最小值</option><option value="exact">固定值</option></select></label>
-    <label>指定行高<input name="height" type="number" min="0.01" step="any" aria-label="指定行高（厘米）" /><span>cm</span></label>
-    ${item("应用", "properties")}
+  return `<form class="ho-table-form" data-table-form="properties" aria-label="${t("表格属性")}">
+    <label>${t("表格对齐")}<select name="align"><option value="left">${t("左对齐")}</option><option value="center">${t("居中")}</option><option value="right">${t("右对齐")}</option></select></label>
+    <label>${t("表格宽度")}<input name="width" type="number" min="0.01" step="any" aria-label="${t("表格宽度（厘米）")}" /><span>cm</span></label>
+    <label>${t("行高规则")}<select name="rule"><option value="auto">${t("自动")}</option><option value="atLeast">${t("最小值")}</option><option value="exact">${t("固定值")}</option></select></label>
+    <label>${t("指定行高")}<input name="height" type="number" min="0.01" step="any" aria-label="${t("指定行高（厘米）")}" /><span>cm</span></label>
+    ${item(t("应用"), "properties")}
   </form>`;
 }
 
 function marginsForm(): string {
-  return `<form class="ho-table-form" data-table-form="margins" aria-label="单元格边距">
+  return `<form class="ho-table-form" data-table-form="margins" aria-label="${t("单元格边距")}">
     ${Object.entries({ top: "上边距", bottom: "下边距", left: "左边距", right: "右边距" }).map(([name, label]) =>
-      `<label>${label}<input name="${name}" type="number" min="0" step="any" required aria-label="${label}（厘米）" /><span>cm</span></label>`).join("")}
-    ${item("应用", "margins")}
+      `<label>${t(label)}<input name="${name}" type="number" min="0" step="any" required aria-label="${t("{label}（厘米）", { label: t(label) })}" /><span>cm</span></label>`).join("")}
+    ${item(t("应用"), "margins")}
   </form>`;
 }
 
 function splitForm(): string {
-  return `<form class="ho-table-form" data-table-form="split" aria-label="拆分单元格">
-    <label>拆成几行<input name="rows" type="number" min="1" max="12" step="1" required /></label>
-    <label>拆成几列<input name="columns" type="number" min="1" max="12" step="1" required /></label>
-    ${item("拆分", "split-selection")}
+  return `<form class="ho-table-form" data-table-form="split" aria-label="${t("拆分单元格")}">
+    <label>${t("拆成几行")}<input name="rows" type="number" min="1" max="12" step="1" required /></label>
+    <label>${t("拆成几列")}<input name="columns" type="number" min="1" max="12" step="1" required /></label>
+    ${item(t("拆分"), "split-selection")}
   </form>`;
 }
 
 function formulaForm(): string {
   const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, name]) =>
     `<option value="${value}">${name}</option>`).join("");
-  return `<form class="ho-table-form" data-table-form="formula" aria-label="表格公式">
-    <label>函数<select name="operation">${options({ SUM: "求和", AVERAGE: "平均值", COUNT: "计数", MIN: "最小值", MAX: "最大值" })}</select></label>
-    <label>取值范围<select name="direction">${options({ ABOVE: "上方", BELOW: "下方", LEFT: "左侧", RIGHT: "右侧" })}</select></label>
-    ${item("计算并插入", "formula")}
+  return `<form class="ho-table-form" data-table-form="formula" aria-label="${t("表格公式")}">
+    <label>${t("函数")}<select name="operation">${options({ SUM: "求和", AVERAGE: "平均值", COUNT: "计数", MIN: "最小值", MAX: "最大值" })}</select></label>
+    <label>${t("取值范围")}<select name="direction">${options({ ABOVE: "上方", BELOW: "下方", LEFT: "左侧", RIGHT: "右侧" })}</select></label>
+    ${item(t("计算并插入"), "formula")}
   </form>`;
 }
 

@@ -9,6 +9,8 @@ export class CorePropsParser {
     const root = parseXml(xml).documentElement;
     const props: DocProps = {};
     const title = textOf(root, "title");
+    const language = textOf(root, "language");
+    if (language) props.language = language;
     const creator = textOf(root, "creator");
     const created = dateOf(root, "created");
     const modified = dateOf(root, "modified");

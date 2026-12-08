@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import { SHAPE_PRESET_ITEMS, SHAPE_STYLE_PRESETS, type ShapePreset } from "../../model/graphic/Shape";
 import { paletteColorsMarkup } from "./ColorPalette";
 import { RibbonIcons } from "./RibbonIcons";
@@ -58,12 +59,12 @@ function shapePreviewSvg(preset: Exclude<ShapePreset, "unknown">): string {
 
 function changeShapeMarkup(): string {
   return `<div class="ho-word-drop" data-textbox-change-shape>
-    ${trigger("更改形状", RibbonIcons.changeShape)}
+    ${trigger(t("更改形状"), RibbonIcons.changeShape)}
     <div class="ho-word-outline-menu ho-word-shape-gallery">
       <div class="ho-word-shape-grid">
         ${SHAPE_PRESET_ITEMS.map(
           (item) =>
-            `<button type="button" data-shape-preset="${item.preset}" title="${item.label}">${shapePreviewSvg(item.preset)}</button>`,
+            `<button type="button" data-shape-preset="${item.preset}" title="${t(item.label)}">${shapePreviewSvg(item.preset)}</button>`,
         ).join("")}
       </div>
     </div>
@@ -72,14 +73,14 @@ function changeShapeMarkup(): string {
 
 function shapeStyleGalleryMarkup(): string {
   return `<div class="ho-word-drop" data-textbox-style-gallery>
-    ${trigger("形状样式", RibbonIcons.shapeStyle)}
+    ${trigger(t("形状样式"), RibbonIcons.shapeStyle)}
     <div class="ho-word-outline-menu ho-word-style-preset-menu">
       <div class="ho-word-style-preset-grid">
         ${SHAPE_STYLE_PRESETS.map((preset) => {
           const bg = preset.fill ?? "transparent";
           const border = preset.line ? `${Math.max(1, preset.lineWidth ?? 1)}px solid ${preset.line}` : "1px dashed #c0c6ce";
           const color = isDarkFill(preset.fill) ? "#ffffff" : "#1f2937";
-          return `<button type="button" data-shape-style="${preset.id}" title="${preset.label}" style="background:${bg};border:${border};color:${color};">Abc</button>`;
+          return `<button type="button" data-shape-style="${preset.id}" title="${t(preset.label)}" style="background:${bg};border:${border};color:${color};">Abc</button>`;
         }).join("")}
       </div>
     </div>
@@ -102,14 +103,14 @@ function isDarkFill(hex: string | undefined): boolean {
 
 function shapePalette(target: "fill" | "line"): string {
   const fill = target === "fill";
-  const label = fill ? "形状填充" : "形状轮廓";
-  const empty = fill ? "无填充" : "无轮廓";
+  const label = fill ? t("形状填充") : t("形状轮廓");
+  const empty = fill ? t("无填充") : t("无轮廓");
   const sample = `<span class="ho-word-textbox-swatch" data-textbox-swatch="${target}" aria-hidden="true"></span>`;
   const widths = fill ? "" : `
     <div class="ho-word-palette-split"></div>
-    <div class="ho-word-palette-label ho-word-textbox-width-label">线宽 <span data-textbox-current-width></span></div>
+    <div class="ho-word-palette-label ho-word-textbox-width-label">${t("线宽")} <span data-textbox-current-width></span></div>
     <div class="ho-word-textbox-widths">
-      ${OUTLINE_WIDTHS_PT.map((width) => `<button type="button" data-textbox-line-width="${width}">${width} 磅</button>`).join("")}
+      ${OUTLINE_WIDTHS_PT.map((width) => `<button type="button" data-textbox-line-width="${width}">${t("{size} 磅", { size: width })}</button>`).join("")}
     </div>`;
   return `<div class="ho-word-drop" data-textbox-paint="${target}">
     ${trigger(label, fill ? RibbonIcons.paraShading : RibbonIcons.shapeOutline, sample)}
@@ -117,14 +118,14 @@ function shapePalette(target: "fill" | "line"): string {
       <button type="button" data-textbox-color="none" class="ho-word-palette-none">${empty}</button>
       ${paletteColorsMarkup("data-textbox-color")}
       <div class="ho-word-palette-split"></div>
-      <button type="button" data-textbox-custom-color class="ho-word-palette-more">${RibbonIcons.palette}更多颜色…</button>
+      <button type="button" data-textbox-custom-color class="ho-word-palette-more">${RibbonIcons.palette}${t("更多颜色…")}</button>
       ${widths}
     </div>
   </div>`;
 }
 
 export function textBoxToolsMarkup(): string {
-  return `<section class="ho-word-group" role="group" aria-label="形状样式" data-textbox-tools hidden>
+  return `<section class="ho-word-group" role="group" aria-label="${t("形状样式")}" data-textbox-tools hidden>
     <div class="ho-word-group-body ho-word-textbox-format-controls ho-word-textbox-style-controls">
       ${changeShapeMarkup()}
       ${shapeStyleGalleryMarkup()}
@@ -132,21 +133,21 @@ export function textBoxToolsMarkup(): string {
       ${shapePalette("line")}
     </div>
   </section>
-  <section class="ho-word-group" role="group" aria-label="文本" data-textbox-tools hidden>
+  <section class="ho-word-group" role="group" aria-label="${t("文本")}" data-textbox-tools hidden>
     <div class="ho-word-group-body ho-word-textbox-format-controls">
       <div class="ho-word-drop">
-        ${trigger("文字方向", RibbonIcons.textDirection)}
+        ${trigger(t("文字方向"), RibbonIcons.textDirection)}
         <div class="ho-word-outline-menu">
-          <button type="button" data-textbox-direction="horizontal">${RibbonIcons.textBox}横排</button>
-          <button type="button" data-textbox-direction="vertical">${RibbonIcons.verticalTextBox}竖排</button>
+          <button type="button" data-textbox-direction="horizontal">${RibbonIcons.textBox}${t("横排")}</button>
+          <button type="button" data-textbox-direction="vertical">${RibbonIcons.verticalTextBox}${t("竖排")}</button>
         </div>
       </div>
       <div class="ho-word-drop">
-        ${trigger("对齐文本", RibbonIcons.textBoxAlign)}
+        ${trigger(t("对齐文本"), RibbonIcons.textBoxAlign)}
         <div class="ho-word-outline-menu">
-          <button type="button" data-textbox-align="start">顶端</button>
-          <button type="button" data-textbox-align="center">居中</button>
-          <button type="button" data-textbox-align="end">底端</button>
+          <button type="button" data-textbox-align="start">${t("顶端")}</button>
+          <button type="button" data-textbox-align="center">${t("居中")}</button>
+          <button type="button" data-textbox-align="end">${t("底端")}</button>
         </div>
       </div>
     </div>

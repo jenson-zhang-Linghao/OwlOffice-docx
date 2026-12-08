@@ -1,3 +1,4 @@
+import { localize, t } from "../locale";
 import type { Paragraph } from "../../model/block/Paragraph";
 import type { PageSetup } from "../../render/page/PageSetup";
 import { Draw } from "../../render/canvas/Draw";
@@ -53,10 +54,10 @@ export class WorkspaceRuler {
     corner.textContent = "cm";
     this.horizontal.className = "ho-word-ruler-horizontal";
     const horizontalScale = document.createElement("canvas");
-    horizontalScale.setAttribute("aria-label", "水平标尺，单位厘米");
+    horizontalScale.dataset.l10nAriaLabel = "水平标尺，单位厘米";
     const verticalScale = document.createElement("canvas");
     verticalScale.className = "ho-word-ruler-vertical";
-    verticalScale.setAttribute("aria-label", "垂直标尺，单位厘米");
+    verticalScale.dataset.l10nAriaLabel = "垂直标尺，单位厘米";
     this.horizontal.append(horizontalScale);
     this.el.append(corner, this.horizontal, verticalScale);
     this.horizontalDraw = new Draw(horizontalScale);
@@ -76,8 +77,8 @@ export class WorkspaceRuler {
       marker.className = "ho-word-ruler-marker";
       marker.dataset.indent = kind;
       marker.setAttribute("role", "slider");
-      marker.setAttribute("aria-label", label);
-      marker.title = label;
+      marker.dataset.l10nAriaLabel = label;
+      marker.dataset.l10nTitle = label;
       marker.addEventListener("pointerdown", (event) => this.startDrag(event, kind, marker));
       marker.addEventListener("pointermove", this.moveDrag);
       marker.addEventListener("pointerup", this.finishDrag);
@@ -87,6 +88,11 @@ export class WorkspaceRuler {
       this.markers.set(kind, marker);
       this.horizontal.append(marker);
     }
+    this.refreshLocale();
+  }
+
+  refreshLocale(): void {
+    localize(this.el);
   }
 
   setVisible(visible: boolean): void {
@@ -157,7 +163,7 @@ export class WorkspaceRuler {
       marker.setAttribute("aria-valuemin", pxToCm(Math.min(asIndent(range.min), asIndent(range.max), indent)).toFixed(2));
       marker.setAttribute("aria-valuemax", pxToCm(Math.max(asIndent(range.min), asIndent(range.max), indent)).toFixed(2));
       marker.setAttribute("aria-valuenow", pxToCm(indent).toFixed(2));
-      marker.setAttribute("aria-valuetext", pxToCm(indent).toFixed(2) + " 厘米");
+      marker.setAttribute("aria-valuetext", pxToCm(indent).toFixed(2) + t(" 厘米"));
     }
     if (!frame || !drag) {
       this.guide.hidden = true;

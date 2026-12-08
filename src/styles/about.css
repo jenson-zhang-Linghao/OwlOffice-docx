@@ -33,6 +33,12 @@ a:focus-visible {
   border-bottom: 1px solid #d9e2ec;
 }
 
+.site-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

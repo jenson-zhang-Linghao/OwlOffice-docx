@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { ContextMenuAction, ContextMenuEntry, ContextMenuItem, ContextMenuSubmenu } from "./ContextMenuItem";
 
 export interface ContextMenuPromptOptions {
@@ -66,10 +67,10 @@ export class ContextMenu {
     const ok = document.createElement("button");
     ok.type = "button";
     ok.className = "is-primary";
-    ok.textContent = "确定";
+    ok.textContent = t("确定");
     const cancel = document.createElement("button");
     cancel.type = "button";
-    cancel.textContent = "取消";
+    cancel.textContent = t("取消");
     actions.append(cancel, ok);
     dialog.append(heading, field, actions);
     document.body.appendChild(dialog);

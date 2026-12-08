@@ -1,3 +1,4 @@
+import { countLabel, currentLocale, t } from "../locale";
 import { countCharacters } from "../../edit/DocumentStats";
 import type { Document } from "../../model/document/Document";
 import type { Workspace } from "../workspace/Workspace";
@@ -26,20 +27,20 @@ export class StatusBar {
     host.classList.add("ho-word-statusbar");
     host.innerHTML = `
       <span class="ho-word-statusbar-page"></span>
-      <span class="ho-word-statusbar-count" title="正文、表格和文本框中不含空白的字符数"></span>
-      <span class="ho-word-statusbar-tracking" role="status" hidden>修订已开启</span>
-      <div class="ho-word-statusbar-zoom" role="group" aria-label="文档缩放">
-        <button type="button" data-zoom="out" aria-label="缩小" title="缩小">−</button>
-        <input type="range" aria-label="缩放比例" min="${MIN_ZOOM * 100}" max="${MAX_ZOOM * 100}" step="1">
-        <button type="button" data-zoom="in" aria-label="放大" title="放大">+</button>
-        <button type="button" data-zoom="reset" aria-label="恢复 100% 缩放" title="恢复 100% 缩放"></button>
+      <span class="ho-word-statusbar-count" title="${t("正文、表格和文本框中不含空白的字符数")}"></span>
+      <span class="ho-word-statusbar-tracking" role="status" hidden>${t("修订已开启")}</span>
+      <div class="ho-word-statusbar-zoom" role="group" aria-label="${t("文档缩放")}">
+        <button type="button" data-zoom="out" aria-label="${t("缩小")}" title="${t("缩小")}">−</button>
+        <input type="range" aria-label="${t("缩放比例")}" min="${MIN_ZOOM * 100}" max="${MAX_ZOOM * 100}" step="1">
+        <button type="button" data-zoom="in" aria-label="${t("放大")}" title="${t("放大")}">+</button>
+        <button type="button" data-zoom="reset" aria-label="${t("恢复 100% 缩放")}" title="${t("恢复 100% 缩放")}"></button>
       </div>
-      <a class="ho-word-statusbar-about" href="./about/" target="_blank" rel="noopener" aria-label="关于 hump Word（在新标签页打开）">关于</a>
-      <dialog class="ho-word-statusbar-thanks" aria-label="HumpWord · 彩蛋">
-        <h2>你找到了 HumpWord 的彩蛋！</h2>
-        <p>感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。</p>
-        <p>张劲涛（zhangjintao）<br>QQ：770932122</p>
-        <form method="dialog"><button type="submit" autofocus>确定</button></form>
+      <a class="ho-word-statusbar-about" href="${currentLocale() === "en" ? "./en/about/" : "./about/"}" target="_blank" rel="noopener" aria-label="${t("关于 hump Word（在新标签页打开）")}">${t("关于")}</a>
+      <dialog class="ho-word-statusbar-thanks" aria-label="${t("HumpWord · 彩蛋")}">
+        <h2>${t("你找到了 HumpWord 的彩蛋！")}</h2>
+        <p>${t("感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。")}</p>
+        <p>${t("张劲涛（zhangjintao）")}<br>QQ：770932122</p>
+        <form method="dialog"><button type="submit" autofocus>${t("确定")}</button></form>
       </dialog>
     `;
     this.page = host.querySelector(".ho-word-statusbar-page")!;
@@ -84,7 +85,7 @@ export class StatusBar {
   }
 
   private syncView(): void {
-    const text = `第 ${this.workspace.viewportPage()} 页 / 共 ${this.workspace.pageCount} 页`;
+    const text = t("第 {page} 页 / 共 {total} 页", { page: this.workspace.viewportPage(), total: this.workspace.pageCount });
     if (this.page.textContent !== text) {
       this.page.textContent = text;
     }
@@ -145,6 +146,6 @@ export class StatusBar {
     this.countTimer = undefined;
     this.countedDocument = document;
     const count = document ? countCharacters(document) : 0;
-    this.characters.textContent = `${count.toLocaleString("zh-CN")} 个字符`;
+    this.characters.textContent = countLabel("{count} 个字符", count);
   }
 }

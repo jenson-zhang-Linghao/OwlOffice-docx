@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import { numberingSamples, type NumberingPreset } from "../../edit/OutlineNumbering";
 
 const FORMAT_OPTIONS: readonly { value: string; label: string; defaultPattern: string }[] = [
@@ -25,30 +26,30 @@ export class NumberingDialog {
     this.root.className = "ho-word-color-dialog ho-word-numbering-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card ho-word-numbering-card" role="dialog" aria-label="定义新编号格式">
-        <div class="ho-word-color-title">定义新编号格式</div>
+      <div class="ho-word-color-card ho-word-numbering-card" role="dialog" aria-label="${t("定义新编号格式")}">
+        <div class="ho-word-color-title">${t("定义新编号格式")}</div>
         <div class="ho-word-numbering-fields">
-          <label>编号样式：
+          <label>${t("编号样式：")}
             <select data-num-fmt>
-              ${FORMAT_OPTIONS.map((item) => `<option value="${item.value}">${item.label}</option>`).join("")}
+              ${FORMAT_OPTIONS.map((item) => `<option value="${item.value}">${t(item.label)}</option>`).join("")}
             </select>
           </label>
-          <label>编号格式：
+          <label>${t("编号格式：")}
             <input type="text" maxlength="20" data-num-pattern placeholder="%1." />
           </label>
-          <label>起始编号：
+          <label>${t("起始编号：")}
             <input type="number" min="1" max="9999" value="1" data-num-start />
           </label>
         </div>
         <div class="ho-word-bullet-preview">
-          <span class="ho-word-bullet-preview-label">预览</span>
+          <span class="ho-word-bullet-preview-label">${t("预览")}</span>
           <div class="ho-word-numbering-preview-lines" data-num-preview></div>
         </div>
         <div class="ho-word-color-foot">
           <div></div>
           <div class="ho-word-color-actions">
-            <button type="button" data-num-ok>确定</button>
-            <button type="button" data-num-cancel>取消</button>
+            <button type="button" data-num-ok>${t("确定")}</button>
+            <button type="button" data-num-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -107,6 +108,11 @@ export class NumberingDialog {
     this.syncPreview();
     this.root.hidden = false;
     this.patternInput.focus();
+  }
+
+  dispose(): void {
+    this.close();
+    this.root.remove();
   }
 
   close(): void {

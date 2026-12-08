@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hump Word · Open-source Online DOC/DOCX Editor</title>
+    <meta name="description" content="Open and edit Word documents in your browser with Hump Word. Read local DOC and DOCX files, edit paginated documents, and save as DOCX." />
+    <link rel="canonical" href="https://jenson-zhang-linghao.github.io/hump-office-docx/en/about/" />
+    <link rel="alternate" hreflang="en" href="https://jenson-zhang-linghao.github.io/hump-office-docx/en/about/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://jenson-zhang-linghao.github.io/hump-office-docx/about/" />
+    <link rel="icon" href="/humpword.ico" />
+    <link rel="stylesheet" href="../../src/styles/about.css" />
+  </head>
+  <body>
+    <header class="site-header content-width">
+      <a class="brand" href="../../?lang=en" aria-label="Hump Word editor">
+        <img src="/humpword-mark.png" width="32" height="32" alt="" />
+        Hump Word
+      </a>
+      <nav class="site-links" aria-label="Site links">
+        <a href="../../about/" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+        <a href="https://github.com/jenson-zhang-Linghao/hump-office-docx">GitHub</a>
+      </nav>
+    </header>
+    <main class="content-width">
+      <section class="intro" aria-labelledby="product-title">
+        <h1 id="product-title">A DOC/DOCX editor in your browser</h1>
+        <p>Hump Word is an open-source Word document editor under the MIT license. Open local DOCX and unencrypted Word 97–2003 DOC files, edit them in a paginated view, and save your work as DOCX.</p>
+        <p>Files are read and laid out locally in the browser.</p>
+        <a class="primary" href="../../?lang=en">Open the editor</a>
+        <img class="editor-preview" src="../../docs/screenshots/editor-en.png" width="1440" height="760" alt="Hump Word showing the English toolbar, document outline, and table of contents" />
+      </section>
+      <section class="details" aria-labelledby="features-title">
+        <h2 id="features-title">Features</h2>
+        <ul>
+          <li>View, zoom, and print pages. Navigate by heading, table of contents, or search result.</li>
+          <li>Format paragraphs and lists. Edit tables, pictures, text boxes, headers, footers, and page numbers.</li>
+          <li>Work with footnotes, comments, and tracked changes. Switch the editor between English and Simplified Chinese at any time.</li>
+        </ul>
+      </section>
+      <section class="details" aria-labelledby="demo-title">
+        <h2 id="demo-title">Try the English demos</h2>
+        <ul class="demo-links">
+          <li><a href="../../?demo=toc&amp;lang=en">Table of Contents and Outline</a></li>
+          <li><a href="../../?demo=table&amp;lang=en">Table Layout</a></li>
+          <li><a href="../../?demo=review&amp;lang=en">Comments and Track Changes</a></li>
+        </ul>
+      </section>
+      <section class="details" aria-labelledby="engine-title">
+        <h2 id="engine-title">How it works</h2>
+        <p>TypeScript readers map OOXML and legacy binary Word content to one document model. The layout engine measures text and places tables and drawings across pages. Canvas 2D renders the pages, and a DOCX writer packages the edited document for download.</p>
+      </section>
+    </main>
+    <footer class="site-footer content-width">
+      <a href="https://github.com/jenson-zhang-Linghao/hump-office-docx/blob/main/LICENSE">MIT License</a>
+      <a href="https://github.com/jenson-zhang-Linghao/hump-office-docx/blob/main/README.en.md">Documentation</a>
+    </footer>
+  </body>
+</html>

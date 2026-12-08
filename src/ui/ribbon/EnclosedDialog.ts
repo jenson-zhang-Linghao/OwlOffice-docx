@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { EnclosedAction, EnclosedStateInfo } from "../../edit/EnclosedCommand";
 import { ENCLOSED_SHAPES, type EnclosedShape, type EnclosedSizeMode } from "../../model/inline/EnclosedChar";
 
@@ -17,37 +18,37 @@ export class EnclosedDialog {
     this.root.className = "ho-word-color-dialog ho-word-enclosed-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card ho-word-enclosed-card" role="dialog" aria-label="带圈字符">
-        <div class="ho-word-color-title">带圈字符</div>
+      <div class="ho-word-color-card ho-word-enclosed-card" role="dialog" aria-label="${t("带圈字符")}">
+        <div class="ho-word-color-title">${t("带圈字符")}</div>
         <div class="ho-word-enclosed-section">
-          <div class="ho-word-bullet-title">样式</div>
+          <div class="ho-word-bullet-title">${t("样式")}</div>
           <div class="ho-word-enclosed-styles" data-enclosed-styles>
-            <button type="button" data-enclosed-style="none">无</button>
-            <button type="button" data-enclosed-style="shrink">缩小文字</button>
-            <button type="button" data-enclosed-style="enlarge">增大圈号</button>
+            <button type="button" data-enclosed-style="none">${t("无")}</button>
+            <button type="button" data-enclosed-style="shrink">${t("缩小文字")}</button>
+            <button type="button" data-enclosed-style="enlarge">${t("增大圈号")}</button>
           </div>
         </div>
         <div class="ho-word-enclosed-fields">
-          <label>文字：<input type="text" maxlength="8" data-enclosed-text placeholder="如 字 或 12" /></label>
+          <label>${t("文字：")}<input type="text" maxlength="8" data-enclosed-text placeholder="${t("如 字 或 12")}" /></label>
           <div class="ho-word-enclosed-shapes">
-            <span>圈号：</span>
+            <span>${t("圈号：")}</span>
             <div class="ho-word-enclosed-shape-grid" data-enclosed-shapes>
               ${ENCLOSED_SHAPES.map(
                 (item) =>
-                  `<button type="button" data-enclosed-shape="${item.shape}" title="${item.label}">${item.symbol}</button>`,
+                  `<button type="button" data-enclosed-shape="${item.shape}" title="${t(item.label)}">${item.symbol}</button>`,
               ).join("")}
             </div>
           </div>
         </div>
         <div class="ho-word-bullet-preview">
-          <span class="ho-word-bullet-preview-label">预览</span>
+          <span class="ho-word-bullet-preview-label">${t("预览")}</span>
           <div class="ho-word-bullet-preview-box ho-word-enclosed-preview-box" data-enclosed-preview></div>
         </div>
         <div class="ho-word-color-foot">
           <div></div>
           <div class="ho-word-color-actions">
-            <button type="button" data-enclosed-ok>确定</button>
-            <button type="button" data-enclosed-cancel>取消</button>
+            <button type="button" data-enclosed-ok>${t("确定")}</button>
+            <button type="button" data-enclosed-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -99,11 +100,16 @@ export class EnclosedDialog {
     this.onSubmit = onSubmit;
     this.styleMode = initial.mode ?? "shrink";
     this.shape = initial.shape ?? "circle";
-    this.textInput.value = initial.text || "字";
+    this.textInput.value = initial.text || t("字");
     this.syncUi();
     this.root.hidden = false;
     this.textInput.focus();
     this.textInput.select();
+  }
+
+  dispose(): void {
+    this.close();
+    this.root.remove();
   }
 
   close(): void {
@@ -122,7 +128,7 @@ export class EnclosedDialog {
   }
 
   private syncPreview(): void {
-    const text = this.textInput.value.trim() || "字";
+    const text = this.textInput.value.trim() || t("字");
     if (this.styleMode === "none") {
       this.previewBox.innerHTML = `<span class="ho-word-enclosed-preview-plain">${escapeHtml(text)}</span>`;
       return;
@@ -146,7 +152,7 @@ export class EnclosedDialog {
       submit({ type: "remove" });
       return;
     }
-    const text = this.textInput.value.trim() || "字";
+    const text = this.textInput.value.trim() || t("字");
     const shape = this.shape;
     const mode = this.styleMode;
     this.close();

@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { OutlineAction } from "../../edit/OutlineCommand";
 import type { PictureWrap } from "../../edit/PictureTransform";
 import type { FormatAction } from "../../edit/FormatCommand";
@@ -201,7 +202,7 @@ export class ContextMenuController {
     }
     if (action === "link") {
       const current = this.host.textMenuState?.()?.link ?? "";
-      const value = await this.menu.ask("超链接", { value: current, placeholder: "https:// 或 #书签" });
+      const value = await this.menu.ask(t("超链接"), { value: current, placeholder: "https:// 或 #书签" });
       if (value == null) {
         return;
       }

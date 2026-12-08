@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, supportedLocale, t, type Locale } from "../locale";
 import { BandEditors } from "../../editor/BandEditors";
 import { sectionGridPitch } from "../../layout/line/FontGrid";
 import { BodyEditor } from "../../editor/BodyEditor";
@@ -186,6 +187,9 @@ export class Workspace {
   private readonly navigationPane: NavigationPane;
   private readonly stageFrame: HTMLElement;
   private readonly ruler: WorkspaceRuler;
+  private documentLocale: Locale = DEFAULT_LOCALE;
+  private readonly textBoxHint: HTMLElement;
+  private readonly tableDrawHint: HTMLElement;
   private readonly exitFocus: HTMLButtonElement;
   private focusMode = false;
   private showRuler = false;
@@ -278,19 +282,19 @@ export class Workspace {
     stage.appendChild(scroll);
     stage.appendChild(canvas);
     stage.appendChild(overlay);
-    const textBoxHint = document.createElement("div");
+    const textBoxHint = this.textBoxHint = document.createElement("div");
     textBoxHint.className = "ho-word-textbox-hint";
     textBoxHint.setAttribute("role", "status");
     textBoxHint.hidden = true;
-    textBoxHint.textContent = "拖动绘制文本框，单击或按 Enter 放置，Esc 取消";
+    textBoxHint.textContent = t("拖动绘制文本框，单击或按 Enter 放置，Esc 取消");
     stage.appendChild(textBoxHint);
-    const tableDrawHint = textBoxHint.cloneNode(false) as HTMLElement;
+    const tableDrawHint = this.tableDrawHint = textBoxHint.cloneNode(false) as HTMLElement;
     stage.appendChild(tableDrawHint);
     this.exitFocus = document.createElement("button");
     this.exitFocus.type = "button";
     this.exitFocus.className = "ho-word-focus-exit";
-    this.exitFocus.textContent = "退出专注";
-    this.exitFocus.title = "退出专注 (Esc)";
+    this.exitFocus.textContent = t("退出专注");
+    this.exitFocus.title = t("退出专注 (Esc)");
     this.exitFocus.hidden = true;
     this.exitFocus.addEventListener("click", () => this.setFocusMode(false));
     stage.append(this.exitFocus);
@@ -363,9 +367,7 @@ export class Workspace {
       redraw: () => this.paintSelection(),
       modeChanged: () => {
         tableDrawHint.hidden = !this.tableDraw.mode;
-        tableDrawHint.textContent = this.tableDraw.mode === "draw-table"
-          ? "在单元格内拖动绘制分隔线，Esc 退出"
-          : "单击相邻单元格之间的分隔线进行合并，Esc 退出";
+        this.syncTableDrawHint();
         this.paintSelection();
         for (const handler of this.uiListeners) handler();
       },
@@ -500,7 +502,27 @@ export class Workspace {
     this.layout();
   }
 
-  load(document: Document): void {
+  refreshLocale(): void {
+    this.navigationPane.refreshLocale();
+    this.selectionPane.refreshLocale();
+    this.commentMargin.refreshLocale();
+    this.ruler.refreshLocale();
+    this.contextMenu.menu.hide();
+    this.textBoxHint.textContent = t("拖动绘制文本框，单击或按 Enter 放置，Esc 取消");
+    this.exitFocus.textContent = t("退出专注");
+    this.exitFocus.title = t("退出专注 (Esc)");
+    this.syncTableDrawHint();
+    this.resizeViewport();
+  }
+
+  private syncTableDrawHint(): void {
+    this.tableDrawHint.textContent = this.tableDraw.mode === "draw-table"
+      ? t("在单元格内拖动绘制分隔线，Esc 退出")
+      : t("单击相邻单元格之间的分隔线进行合并，Esc 退出");
+  }
+
+  load(document: Document, fallbackLocale: Locale = DEFAULT_LOCALE): void {
+    this.documentLocale = supportedLocale(document.props.language) ?? fallbackLocale;
     this.pictureTransform.cancel();
     this.textBoxDraw.cancel();
     this.tableDraw.cancel();
@@ -564,8 +586,9 @@ export class Workspace {
     }
   }
 
-  newBlank(): void {
+  newBlank(locale: Locale = DEFAULT_LOCALE): void {
     const document = new Document();
+    document.props.language = locale;
     document.styles.docDefaults = { ...WORD_DEFAULT_PARAGRAPH };
     document.styles.docDefaultRun = { ...WORD_DEFAULT_RUN };
     const paragraph = new Paragraph(1);
@@ -576,7 +599,7 @@ export class Workspace {
     paragraph.addBlock(block);
     document.addParagraph(paragraph);
     new WordStreamBuilder().buildStoryOnly(document);
-    this.load(document);
+    this.load(document, locale);
   }
 
   applyFormat(action: FormatAction): void {
@@ -1364,7 +1387,7 @@ export class Workspace {
       referenceBlock(bibliographyText(source, document.citationStyle, document.citationSources)),
     ]));
     rows.forEach((row, index) => { row.bibliography = { start: index === 0, end: index === rows.length - 1 }; });
-    const title = referenceBlock("参考文献");
+    const title = referenceBlock(this.documentLocale === "en" ? "Bibliography" : "参考文献");
     title.style = { bold: true, fontSizePx: 18 };
     if (!replacing) {
       const heading = new Paragraph(rows[rows.length - 1].id + 1);
@@ -1391,7 +1414,7 @@ export class Workspace {
       return data === anchor;
     });
     this.addReferenceParagraphs(document, anchor, [[
-      referenceBlock(CAPTION_LABELS[kind] + " "),
+      referenceBlock((this.documentLocale === "en" ? kind : CAPTION_LABELS[kind]) + " "),
       referenceBlock(String(index), "SEQ", "SEQ " + kind + " \\* ARABIC"),
       referenceBlock(" " + text.trim()),
     ]]);
@@ -1403,7 +1426,7 @@ export class Workspace {
     if (!document) return false;
     const targets = referenceTargets(document).filter(({ caption }) => caption);
     if (!targets.length) return false;
-    const title = referenceBlock("图表目录");
+    const title = referenceBlock(this.documentLocale === "en" ? "Table of Figures" : "图表目录");
     title.style = { bold: true, fontSizePx: 18 };
     const marks: BookmarkAddition[] = [];
     const items = targets.map(({ paragraph, text }) => {
@@ -1499,7 +1522,7 @@ export class Workspace {
     if (!this.body?.document) {
       return;
     }
-    this.history.do(new TocCommand(this));
+    this.history.do(new TocCommand(this, this.documentLocale === "en" ? "Table of Contents" : "目录"));
   }
 
   insertPageNumber(): void {
@@ -1578,7 +1601,7 @@ export class Workspace {
 
   insertBandDate(): void {
     if (!this.bandEdit) return;
-    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(new Date());
+    const date = new Intl.DateTimeFormat(this.documentLocale, { dateStyle: "short", timeStyle: "short" }).format(new Date());
     this.history.do(new InsertCommand(this, date));
   }
 
@@ -1970,14 +1993,14 @@ export class Workspace {
 
   private navigationResultLocation(hit: FindHit): string | undefined {
     const labels = { cell: "表格", textbox: "文本框", header: "页眉", footer: "页脚" } as const;
-    if (hit.story.slot !== "body") return labels[hit.story.slot];
+    if (hit.story.slot !== "body") return t(labels[hit.story.slot]);
     const paragraph = hit.start.data.paragraph;
     for (const line of paragraph?.lines ?? []) {
       let node = line.startNode;
       for (let offset = 0; node && offset < line.length; offset += 1, node = node.next) {
         if (node !== hit.start) continue;
         const page = (line.pageIndex ?? Math.floor(line.top / this.pageSetup.contentHeight)) + 1;
-        return (paragraph?.toc ? "目录 · " : "") + "第 " + page + " 页";
+        return t(paragraph?.toc ? "目录 · 第 {page} 页" : "第 {page} 页", { page });
       }
     }
     return undefined;
@@ -2943,7 +2966,7 @@ export class Workspace {
   async exportDocx(): Promise<ArrayBuffer> {
     const document = this.body?.document;
     if (!document) {
-      throw new Error("没有可保存的文档");
+      throw new Error(t("没有可保存的文档"));
     }
     return this.writer.write(document);
   }
@@ -3368,7 +3391,8 @@ export class Workspace {
       const { type } = this.bandAt(slot, page);
       const y = origin.y + (slot === "header" ? this.pageSetup.contentTop() : this.pageSetup.contentBottom());
       const prefix = type === "first" ? "首页" : type === "even" ? "偶数页" : "";
-      const text = `${prefix}${slot === "header" ? "页眉" : "页脚"} · 第 ${label.sectionIndex + 1} 节`;
+      const band = t(prefix + (slot === "header" ? "页眉" : "页脚"));
+      const text = t("{label} · 第 {section} 节", { label: band, section: label.sectionIndex + 1 });
       draw.setStroke("#5286b8", 1 / (this.viewport.zoom || 1));
       draw.setLineDash([4, 3]);
       draw.beginPath();

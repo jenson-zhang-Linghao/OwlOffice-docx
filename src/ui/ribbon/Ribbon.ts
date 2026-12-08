@@ -1,3 +1,4 @@
+import { currentLocale, localizedListHeading, supportedLocale, t, type Locale } from "../locale";
 import { DEMO_DOCUMENTS } from "../../demoDocuments";
 import type { BandSlot } from "../../edit/HeaderFooterCommand";
 import type { PageNumberField } from "../../model/document/PageLabel";
@@ -71,6 +72,7 @@ import { readTableAction, tableLayoutMarkup } from "./TableLayoutMarkup";
 import { textBoxToolsMarkup } from "./TextBoxToolsMarkup";
 
 export interface RibbonHost {
+  changeLocale?(locale: Locale): void;
   view?: ViewHost;
   references?: ReferenceHost;
   applyFormat(action: FormatAction): void;
@@ -250,18 +252,13 @@ type RibbonPage = "home" | "insert" | "references" | "review" | "view" | "table"
 let nextGalleryId = 0;
 
 export class Ribbon {
-  private readonly view: ViewTools;
-  private readonly references: ReferenceTools;
+  private view: ViewTools;
+  private references: ReferenceTools;
   private readonly galleryId = ++nextGalleryId;
   readonly el: HTMLElement;
-  private readonly asianDialog = new AsianLayoutDialog();
   private readonly borders = new BorderMenu();
-  private readonly bulletDialog = new BulletDialog();
-  private readonly colorDialog = new ColorDialog();
-  private readonly enclosedDialog = new EnclosedDialog();
-  private readonly multilevelDialog = new MultilevelDialog();
-  private readonly numberingDialog = new NumberingDialog();
-  private readonly sortDialog = new SortDialog();
+  private dialogs = createDialogs();
+  private lastFindStatus?: { status: FindStatus; empty: boolean };
   private lastParaShading = "#D9D9D9";
   private recentBullets: string[] = [DEFAULT_BULLET];
   private recentNumberings: NumberingPreset[] = [DEFAULT_NUMBERING];
@@ -295,9 +292,7 @@ export class Ribbon {
   }
 
   destroy(): void {
-    this.view.destroy();
-    this.references.destroy();
-    this.el.querySelector<HTMLDialogElement>(".ho-word-review-stats[open]")?.close();
+    this.disposeChrome();
     this.el.removeEventListener("mousedown", this.onMouseDown);
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("dblclick", this.onDoubleClick);
@@ -312,6 +307,37 @@ export class Ribbon {
     document.removeEventListener("pointerdown", this.onDocumentDown, true);
     document.removeEventListener("mousedown", this.onDocumentDown, true);
     document.removeEventListener("keydown", this.onDocumentKeyDown, true);
+  }
+
+  refreshLocale(): void {
+    const findOpen = !this.el.querySelector<HTMLElement>("[data-findbar]")?.hidden;
+    const query = this.findQuery();
+    const replacement = this.el.querySelector<HTMLInputElement>("[data-replace]")?.value ?? "";
+    const focusLanguage = document.activeElement?.hasAttribute("data-locale");
+
+    this.disposeChrome();
+    this.el.innerHTML = this.markup();
+    this.dialogs = createDialogs();
+    this.view = new ViewTools(this.el, this.actions.view);
+    this.references = new ReferenceTools(this.el, this.actions.references);
+    this.showPage(this.page);
+    this.sync();
+
+    if (findOpen) {
+      this.el.querySelector<HTMLElement>("[data-findbar]")!.hidden = false;
+      this.el.querySelector<HTMLInputElement>("[data-find]")!.value = query.text;
+      this.el.querySelector<HTMLInputElement>("[data-replace]")!.value = replacement;
+      this.el.querySelector<HTMLInputElement>("[data-match-case]")!.checked = query.matchCase;
+      if (this.lastFindStatus) this.showFindStatus(this.lastFindStatus.status, this.lastFindStatus.empty);
+    }
+    if (focusLanguage) this.el.querySelector<HTMLSelectElement>("[data-locale]")?.focus();
+  }
+
+  private disposeChrome(): void {
+    this.view.destroy();
+    this.references.destroy();
+    this.el.querySelector<HTMLDialogElement>(".ho-word-review-stats[open]")?.close();
+    for (const dialog of Object.values(this.dialogs)) dialog.dispose();
   }
 
   private onDocumentDown = (event: Event): void => {
@@ -381,10 +407,10 @@ export class Ribbon {
       painterBtn.classList.toggle("is-locked", painter === "locked");
       painterBtn.title =
         painter === "locked"
-          ? "格式刷（连续模式）：再次点击或按 Esc 退出"
+          ? t("格式刷（连续模式）：再次点击或按 Esc 退出")
           : painter === "once"
-            ? "格式刷（单次模式）：在目标处单击或拖选以应用格式，按 Esc 退出"
-            : "格式刷：单击刷一次，双击连续刷 (Ctrl+Shift+C / Ctrl+Shift+V)";
+            ? t("格式刷（单次模式）：在目标处单击或拖选以应用格式，按 Esc 退出")
+            : t("格式刷：单击刷一次，双击连续刷 (Ctrl+Shift+C / Ctrl+Shift+V)");
     }
     this.setDisabled("undo", !state.canUndo);
     this.setDisabled("redo", !state.canRedo);
@@ -467,7 +493,7 @@ export class Ribbon {
     const pictureTab = this.el.querySelector<HTMLButtonElement>("[data-tab=picture]");
     if (pictureTab) {
       pictureTab.hidden = !state.inPicture;
-      pictureTab.textContent = state.pictureIsTextBox ? "文本框工具" : "图片工具";
+      pictureTab.textContent = state.pictureIsTextBox ? t("文本框工具") : t("图片工具");
     }
     if (state.inPicture && !this.hadPicture && !enteredBand) {
       this.showPage("picture");
@@ -584,7 +610,7 @@ export class Ribbon {
     let group = select.querySelector<HTMLOptGroupElement>("optgroup[data-doc-fonts]");
     if (!group) {
       group = document.createElement("optgroup");
-      group.label = "文档字体";
+      group.label = t("文档字体");
       group.dataset.docFonts = "1";
       select.append(group);
     }
@@ -615,7 +641,7 @@ export class Ribbon {
     const lineWidth = format.lineWidth || DEFAULT_SHAPE_LINE_WIDTH;
     const currentWidth = this.el.querySelector("[data-textbox-current-width]");
     if (currentWidth) {
-      currentWidth.textContent = `${Number(pxToPt(lineWidth).toFixed(2))} 磅`;
+      currentWidth.textContent = t("{size} 磅", { size: Number(pxToPt(lineWidth).toFixed(2)) });
     }
     const mark = (button: HTMLElement, active: boolean) => {
       button.classList.toggle("is-on", active);
@@ -637,9 +663,9 @@ export class Ribbon {
     this.el.querySelectorAll<HTMLElement>("[data-textbox-align]").forEach((button) => {
       const value = button.dataset.textboxAlign;
       if (value === "start") {
-        button.textContent = direction === "vertical" ? "靠右" : "顶端";
+        button.textContent = direction === "vertical" ? t("靠右") : t("顶端");
       } else if (value === "end") {
-        button.textContent = direction === "vertical" ? "靠左" : "底端";
+        button.textContent = direction === "vertical" ? t("靠左") : t("底端");
       }
       mark(button, value === alignment);
     });
@@ -669,7 +695,7 @@ export class Ribbon {
     if ((target === "fill" || target === "line") && el.closest("[data-textbox-custom-color]")) {
       this.closeDrops();
       const current = this.actions.formatState().textBoxFormat?.[target];
-      this.colorDialog.open(current ?? (target === "fill" ? "#FFFFFF" : "#41566C"), (hex) => {
+      this.dialogs.color.open(current ?? (target === "fill" ? "#FFFFFF" : "#41566C"), (hex) => {
         this.actions.applyTextBoxFormat({ [target]: hex });
         this.sync();
       });
@@ -766,7 +792,7 @@ export class Ribbon {
     if (el.closest("[data-bullet-custom]")) {
       this.closeDrops();
       const current = this.actions.formatState().bulletGlyph ?? this.recentBullets[0] ?? DEFAULT_BULLET;
-      this.bulletDialog.open(current, (symbol) => {
+      this.dialogs.bullet.open(current, (symbol) => {
         const picked = this.rememberBullet(symbol);
         this.actions.applyOutline({ type: "bullet", symbol: picked });
         this.sync();
@@ -788,7 +814,7 @@ export class Ribbon {
     if (el.closest("[data-num-custom]")) {
       this.closeDrops();
       const current = this.actions.formatState().numberingFormat ?? this.recentNumberings[0] ?? DEFAULT_NUMBERING;
-      this.numberingDialog.open(current, (preset) => {
+      this.dialogs.numbering.open(current, (preset) => {
         const picked = this.rememberNumbering(preset);
         this.actions.applyOutline({ type: "numbering", ...picked });
         this.sync();
@@ -805,8 +831,8 @@ export class Ribbon {
     const mlCustom = el.closest<HTMLElement>("[data-ml-custom]")?.dataset.mlCustom;
     if (mlCustom) {
       this.closeDrops();
-      const title = mlCustom === "style" ? "定义新的列表样式" : "定义新的多级列表";
-      this.multilevelDialog.open(title, this.customMultilevel, (levels, linkHeading) => {
+      const title = mlCustom === "style" ? t("定义新的列表样式") : t("定义新的多级列表");
+      this.dialogs.multilevel.open(title, this.customMultilevel, (levels, linkHeading) => {
         this.customMultilevel = levels;
         this.actions.applyOutline({ type: "multilevel", levels, linkHeading });
         this.sync();
@@ -861,7 +887,7 @@ export class Ribbon {
           spec: { kind: asianKind, brackets: "round", fitWidthPx: 48, compress: true },
           active: false,
         };
-        this.asianDialog.open(asianKind, initial, (action) => {
+        this.dialogs.asian.open(asianKind, initial, (action) => {
           this.actions.applyAsianLayout?.(action);
           this.sync();
         });
@@ -930,7 +956,7 @@ export class Ribbon {
       this.closeDrops();
       const state = this.actions.formatState();
       const initial = kind === "text" ? state.color : kind === "fill" ? state.highlight : state.paraShading;
-      this.colorDialog.open(initial && initial !== "none" && initial !== "auto" ? initial : "#000000", (hex) => {
+      this.dialogs.color.open(initial && initial !== "none" && initial !== "auto" ? initial : "#000000", (hex) => {
         if (kind === "para-shading") {
           this.lastParaShading = hex;
           this.actions.applyShading?.(hex);
@@ -1153,13 +1179,13 @@ export class Ribbon {
       this.actions.applyFormat({ type: act });
     } else if (act === "enclosed") {
       const initial = this.actions.inspectEnclosed?.() ?? { text: "", shape: "circle", mode: "shrink", active: false };
-      this.enclosedDialog.open(initial, (action) => {
+      this.dialogs.enclosed.open(initial, (action) => {
         this.actions.applyEnclosed?.(action);
         this.sync();
       });
     } else if (act === "sort") {
       const info = this.actions.inspectSort?.() ?? { mode: "paragraphs", count: 0, columnCount: 1, activeColumn: 0 };
-      this.sortDialog.open(info, (options) => {
+      this.dialogs.sort.open(info, (options) => {
         this.actions.applySort?.(options);
         this.sync();
       });
@@ -1276,7 +1302,9 @@ export class Ribbon {
     if (!menu) {
       return;
     }
-    if (window.innerWidth > 900 && !drop.closest('.ho-word-table-layout, [data-page="picture"]')) {
+    const panel = drop.closest(".ho-word-ribbon-page");
+    const scrolls = panel && getComputedStyle(panel).overflowX === "auto";
+    if (window.innerWidth > 900 && !scrolls && !drop.closest('.ho-word-table-layout, [data-page="picture"]')) {
       this.clearDropPosition(drop);
       return;
     }
@@ -1343,7 +1371,7 @@ export class Ribbon {
     const action = readPictureFormatAction(button);
     if (!action) return;
     if (action.type === "crop" && !isPictureCrop(action.crop)) {
-      this.showPictureFeedback("每个方向至少保留 5% 的图片。");
+      this.showPictureFeedback(t("每个方向至少保留 5% 的图片。"));
       return;
     }
     this.closeDrops();
@@ -1360,11 +1388,11 @@ export class Ribbon {
   };
 
   private async runPicturePixels(action: "compress" | "remove-background"): Promise<void> {
-    this.showPictureFeedback(action === "compress" ? "正在压缩图片…" : "正在识别纯色背景…");
+    this.showPictureFeedback(action === "compress" ? t("正在压缩图片…") : t("正在识别纯色背景…"));
     const changed = await this.actions.applyPicturePixels?.(action);
     const message = action === "compress"
-      ? changed ? "图片已压缩。" : "当前图片无需压缩，或无法进一步缩小。"
-      : changed ? "已删除与图片边缘相连的纯色背景。" : "未找到可移除的纯色背景。";
+      ? changed ? t("图片已压缩。") : t("当前图片无需压缩，或无法进一步缩小。")
+      : changed ? t("已删除与图片边缘相连的纯色背景。") : t("未找到可移除的纯色背景。");
     this.showPictureFeedback(message);
   }
 
@@ -1467,12 +1495,18 @@ export class Ribbon {
       const value = input.dataset.tableDimension === "height" ? state.height : state.width;
       if (input !== document.activeElement) {
         input.value = value ? cmText(value) : "";
-        input.placeholder = value === undefined ? "混合" : "";
+        input.placeholder = value === undefined ? t("混合") : "";
       }
     });
   }
 
   private onChange = (event: Event): void => {
+    const language = event.target;
+    if (language instanceof HTMLSelectElement && language.hasAttribute("data-locale")) {
+      const locale = supportedLocale(language.value);
+      if (locale) this.actions.changeLocale?.(locale);
+      return;
+    }
     const select = event.target as HTMLInputElement | HTMLSelectElement;
     const distance = select.dataset.bandDistance;
     if (distance === "header" || distance === "footer") {
@@ -1591,7 +1625,7 @@ export class Ribbon {
     const trackButton = this.el.querySelector<HTMLButtonElement>('[data-act="track-revisions"]');
     if (trackButton) {
       trackButton.setAttribute("aria-pressed", String(tracking));
-      trackButton.title = tracking ? "关闭修订" : "开启修订";
+      trackButton.title = tracking ? t("关闭修订") : t("开启修订");
     }
   }
 
@@ -1601,7 +1635,7 @@ export class Ribbon {
     if (!stats || !dialog || dialog.open) return;
     for (const key of REVIEW_STATS) {
       const value = dialog.querySelector(`[data-review-stat="${key}"]`);
-      if (value) value.textContent = stats[key].toLocaleString("zh-CN");
+      if (value) value.textContent = stats[key].toLocaleString(currentLocale());
     }
     dialog.showModal();
   }
@@ -1624,6 +1658,7 @@ export class Ribbon {
   }
 
   private closeFind(): void {
+    this.lastFindStatus = undefined;
     const bar = this.el.querySelector<HTMLElement>("[data-findbar]");
     if (bar) {
       bar.hidden = true;
@@ -1687,19 +1722,21 @@ export class Ribbon {
   }
 
   private showFindStatus(status: FindStatus, empty = false): void {
+    this.lastFindStatus = { status, empty };
     const el = this.el.querySelector("[data-find-status]");
     if (!el) {
       return;
     }
     if (empty) {
-      el.textContent = "输入查找内容";
+      el.textContent = t("输入查找内容");
       return;
     }
     if (status.replaced != null && status.index === 0) {
-      el.textContent = status.total ? `已替换 ${status.replaced} 处，还有 ${status.total} 处` : `已替换 ${status.replaced} 处`;
+      el.textContent = status.total ? t("已替换 {replaced} 处，还有 {total} 处", { replaced: status.replaced, total: status.total })
+        : t("已替换 {replaced} 处", { replaced: status.replaced });
       return;
     }
-    el.textContent = status.total ? `${status.index}/${status.total}` : "未找到";
+    el.textContent = status.total ? `${status.index}/${status.total}` : t("未找到");
   }
 
   private toggle(act: string, on: boolean): void {
@@ -1727,22 +1764,22 @@ export class Ribbon {
     paintTableGrid(grid, rows, cols);
     const label = this.el.querySelector("[data-table-size]");
     if (label) {
-      label.textContent = `${rows} × ${cols} 表格`;
+      label.textContent = t("{rows} × {cols} 表格", { rows, cols });
     }
   };
 
   private caseMarkup(): string {
     return `
       <div class="ho-word-drop ho-word-case-drop">
-        <button type="button" class="ho-word-case-trigger" data-drop-toggle title="更改大小写">${RibbonIcons.changeCase}${RibbonIcons.chevronDown}</button>
+        <button type="button" class="ho-word-case-trigger" data-drop-toggle title="${t("更改大小写")}">${RibbonIcons.changeCase}${RibbonIcons.chevronDown}</button>
         <div class="ho-word-outline-menu ho-word-case-menu">
-          <button type="button" data-case="sentence">句首字母大写</button>
-          <button type="button" data-case="lower">小写</button>
-          <button type="button" data-case="upper">大写</button>
-          <button type="button" data-case="title">每个单词首字母大写</button>
-          <button type="button" data-case="toggle">切换大小写</button>
-          <button type="button" data-case="halfwidth">半角</button>
-          <button type="button" data-case="fullwidth">全角</button>
+          <button type="button" data-case="sentence">${t("句首字母大写")}</button>
+          <button type="button" data-case="lower">${t("小写")}</button>
+          <button type="button" data-case="upper">${t("大写")}</button>
+          <button type="button" data-case="title">${t("每个单词首字母大写")}</button>
+          <button type="button" data-case="toggle">${t("切换大小写")}</button>
+          <button type="button" data-case="halfwidth">${t("半角")}</button>
+          <button type="button" data-case="fullwidth">${t("全角")}</button>
         </div>
       </div>
     `;
@@ -1751,14 +1788,14 @@ export class Ribbon {
   private asianLayoutMarkup(): string {
     return `
       <div class="ho-word-drop ho-word-asian-drop">
-        <button type="button" class="ho-word-asian-trigger" data-drop-toggle title="中文版式">${RibbonIcons.asianLayout}${RibbonIcons.chevronDown}</button>
+        <button type="button" class="ho-word-asian-trigger" data-drop-toggle title="${t("中文版式")}">${RibbonIcons.asianLayout}${RibbonIcons.chevronDown}</button>
         <div class="ho-word-outline-menu ho-word-asian-menu">
-          <button type="button" data-asian-layout="tatechuyoko">纵横混排...</button>
-          <button type="button" data-asian-layout="combine">合并字符...</button>
-          <button type="button" data-asian-layout="twoInOne">双行合一...</button>
-          <button type="button" data-asian-layout="fitWidth">调整宽度...</button>
+          <button type="button" data-asian-layout="tatechuyoko">${t("纵横混排...")}</button>
+          <button type="button" data-asian-layout="combine">${t("合并字符...")}</button>
+          <button type="button" data-asian-layout="twoInOne">${t("双行合一...")}</button>
+          <button type="button" data-asian-layout="fitWidth">${t("调整宽度...")}</button>
           <div class="ho-word-border-split"></div>
-          <button type="button" data-asian-layout="remove">清除中文版式</button>
+          <button type="button" data-asian-layout="remove">${t("清除中文版式")}</button>
         </div>
       </div>
     `;
@@ -1767,8 +1804,8 @@ export class Ribbon {
   private paraShadingMarkup(): string {
     return `
       <div class="ho-word-drop ho-word-split ho-word-shading-drop">
-        <button type="button" class="ho-word-color-cmd" data-act="para-shading-toggle" title="底纹">${RibbonIcons.paraShading}<span data-swatch="para-shading"></span></button>
-        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="底纹颜色">${RibbonIcons.chevronDown}</button>
+        <button type="button" class="ho-word-color-cmd" data-act="para-shading-toggle" title="${t("底纹")}">${RibbonIcons.paraShading}<span data-swatch="para-shading"></span></button>
+        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="${t("底纹颜色")}">${RibbonIcons.chevronDown}</button>
         ${shadingColorPaletteMarkup()}
       </div>
     `;
@@ -1777,13 +1814,13 @@ export class Ribbon {
   private linkMarkup(): string {
     return `
       <div class="ho-word-drop">
-        <button type="button" class="ho-word-big" data-drop-toggle title="插入或修改超链接">${RibbonIcons.link}<span>链接${RibbonIcons.chevronDown}</span></button>
+        <button type="button" class="ho-word-big" data-drop-toggle title="${t("插入或修改超链接")}">${RibbonIcons.link}<span>${t("链接")}${RibbonIcons.chevronDown}</span></button>
         <div class="ho-word-outline-menu ho-word-link-menu">
           <label class="ho-word-link-row" data-keep-drop>
-            <input data-link-url placeholder="https:// 或 #书签" />
+            <input data-link-url placeholder="${t("https:// 或 #书签")}" />
           </label>
-          <button type="button" data-act="apply-link">设置链接</button>
-          <button type="button" data-act="clear-link">取消链接</button>
+          <button type="button" data-act="apply-link">${t("设置链接")}</button>
+          <button type="button" data-act="clear-link">${t("取消链接")}</button>
         </div>
       </div>`;
   }
@@ -1791,12 +1828,12 @@ export class Ribbon {
   private headerMarkup(): string {
     return `
       <div class="ho-word-drop">
-        <button type="button" class="ho-word-big" data-drop-toggle title="页眉">${RibbonIcons.header}<span>页眉${RibbonIcons.chevronDown}</span></button>
+        <button type="button" class="ho-word-big" data-drop-toggle title="${t("页眉")}">${RibbonIcons.header}<span>${t("页眉")}${RibbonIcons.chevronDown}</span></button>
         <div class="ho-word-outline-menu">
-          <button type="button" data-act="edit-header">编辑页眉</button>
+          <button type="button" data-act="edit-header">${t("编辑页眉")}</button>
           <div class="ho-word-border-split"></div>
-          <button type="button" data-act="title-page">首页不同</button>
-          <button type="button" data-act="even-odd">奇偶页不同</button>
+          <button type="button" data-act="title-page">${t("首页不同")}</button>
+          <button type="button" data-act="even-odd">${t("奇偶页不同")}</button>
         </div>
       </div>`;
   }
@@ -1804,10 +1841,10 @@ export class Ribbon {
   private textBoxMarkup(): string {
     const panelId = `ho-word-textbox-options-${this.galleryId}`;
     return `<div class="ho-word-drop">
-      <button type="button" class="ho-word-big ho-word-textbox-trigger" data-drop-toggle aria-expanded="false" aria-controls="${panelId}" title="插入文本框">${RibbonIcons.textBox}<span>文本框${RibbonIcons.chevronDown}</span></button>
-      <div id="${panelId}" class="ho-word-outline-menu ho-word-textbox-menu" data-ribbon-gallery role="group" aria-label="文本框方向">
-        <button type="button" data-draw-textbox="horizontal">${RibbonIcons.textBox}<span>绘制文本框</span></button>
-        <button type="button" data-draw-textbox="vertical">${RibbonIcons.verticalTextBox}<span>绘制竖排文本框</span></button>
+      <button type="button" class="ho-word-big ho-word-textbox-trigger" data-drop-toggle aria-expanded="false" aria-controls="${panelId}" title="${t("插入文本框")}">${RibbonIcons.textBox}<span>${t("文本框")}${RibbonIcons.chevronDown}</span></button>
+      <div id="${panelId}" class="ho-word-outline-menu ho-word-textbox-menu" data-ribbon-gallery role="group" aria-label="${t("文本框方向")}">
+        <button type="button" data-draw-textbox="horizontal">${RibbonIcons.textBox}<span>${t("绘制文本框")}</span></button>
+        <button type="button" data-draw-textbox="vertical">${RibbonIcons.verticalTextBox}<span>${t("绘制竖排文本框")}</span></button>
       </div>
     </div>`;
   }
@@ -1823,9 +1860,9 @@ export class Ribbon {
       { id: "front", label: "浮于文字上方" },
     ];
     return `<div class="ho-word-drop">
-      <button type="button" class="ho-word-big" data-drop-toggle title="文字环绕">${RibbonIcons.wrap}<span>环绕文字</span></button>
+      <button type="button" class="ho-word-big" data-drop-toggle title="${t("文字环绕")}">${RibbonIcons.wrap}<span>${t("环绕文字")}</span></button>
       <div class="ho-word-outline-menu">
-        ${items.map((item) => `<button type="button" data-picture-wrap="${item.id}">${item.label}</button>`).join("")}
+        ${items.map((item) => `<button type="button" data-picture-wrap="${item.id}">${t(item.label)}</button>`).join("")}
       </div>
     </div>`;
   }
@@ -1843,7 +1880,7 @@ export class Ribbon {
       "bottom-right",
     ];
     return `<div class="ho-word-drop">
-      <button type="button" class="ho-word-big" data-drop-toggle title="位置">${RibbonIcons.position}<span>位置</span></button>
+      <button type="button" class="ho-word-big" data-drop-toggle title="${t("位置")}">${RibbonIcons.position}<span>${t("位置")}</span></button>
       <div class="ho-word-outline-menu ho-word-picture-places">
         <div class="ho-word-picture-place-grid">
           ${places.map((place) => `<button type="button" data-picture-place="${place}" title="${placeLabel(place)}"></button>`).join("")}
@@ -1854,37 +1891,37 @@ export class Ribbon {
 
   private pictureArrangeMarkup(): string {
     return `<div class="ho-word-drop">
-      <button type="button" class="ho-word-big" data-drop-toggle aria-expanded="false" title="层次、对齐与旋转">${RibbonIcons.alignObjects}<span>排列${RibbonIcons.chevronDown}</span></button>
+      <button type="button" class="ho-word-big" data-drop-toggle aria-expanded="false" title="${t("层次、对齐与旋转")}">${RibbonIcons.alignObjects}<span>${t("排列")}${RibbonIcons.chevronDown}</span></button>
       <div class="ho-word-outline-menu ho-picture-menu ho-picture-arrange">
         <div class="ho-picture-arrange-grid">
-          <section aria-label="层次和旋转">
-            <div>层次</div>
-            <button type="button" data-picture-layer="bringForward">上移一层</button>
-            <button type="button" data-picture-layer="bringToFront">置于顶层</button>
-            <button type="button" data-picture-layer="sendBackward">下移一层</button>
-            <button type="button" data-picture-layer="sendToBack">置于底层</button>
-            <button type="button" data-picture-layer="inFrontOfText">浮于文字上方</button>
-            <button type="button" data-picture-layer="behindText">衬于文字下方</button>
-            <div>旋转与翻转</div>
-            <button type="button" data-picture-rotate="rotate90">向右旋转 90°</button>
-            <button type="button" data-picture-rotate="rotate-90">向左旋转 90°</button>
-            <button type="button" data-picture-rotate="flipV">垂直翻转</button>
-            <button type="button" data-picture-rotate="flipH">水平翻转</button>
-            <button type="button" data-picture-rotate="reset">重置旋转与翻转</button>
+          <section aria-label="${t("层次和旋转")}">
+            <div>${t("层次")}</div>
+            <button type="button" data-picture-layer="bringForward">${t("上移一层")}</button>
+            <button type="button" data-picture-layer="bringToFront">${t("置于顶层")}</button>
+            <button type="button" data-picture-layer="sendBackward">${t("下移一层")}</button>
+            <button type="button" data-picture-layer="sendToBack">${t("置于底层")}</button>
+            <button type="button" data-picture-layer="inFrontOfText">${t("浮于文字上方")}</button>
+            <button type="button" data-picture-layer="behindText">${t("衬于文字下方")}</button>
+            <div>${t("旋转与翻转")}</div>
+            <button type="button" data-picture-rotate="rotate90">${t("向右旋转 90°")}</button>
+            <button type="button" data-picture-rotate="rotate-90">${t("向左旋转 90°")}</button>
+            <button type="button" data-picture-rotate="flipV">${t("垂直翻转")}</button>
+            <button type="button" data-picture-rotate="flipH">${t("水平翻转")}</button>
+            <button type="button" data-picture-rotate="reset">${t("重置旋转与翻转")}</button>
           </section>
-          <section aria-label="对齐和分布">
-            <div>对齐与分布</div>
-            <button type="button" data-picture-align="left">左对齐</button>
-            <button type="button" data-picture-align="center">水平居中</button>
-            <button type="button" data-picture-align="right">右对齐</button>
-            <button type="button" data-picture-align="top">顶端对齐</button>
-            <button type="button" data-picture-align="middle">垂直居中</button>
-            <button type="button" data-picture-align="bottom">底端对齐</button>
-            <button type="button" data-picture-distribute="distributeH">横向分布</button>
-            <button type="button" data-picture-distribute="distributeV">纵向分布</button>
-            <div>参照位置</div>
-            <button type="button" data-align-ref="page">对齐页面</button>
-            <button type="button" data-align-ref="margin">对齐页边距</button>
+          <section aria-label="${t("对齐和分布")}">
+            <div>${t("对齐与分布")}</div>
+            <button type="button" data-picture-align="left">${t("左对齐")}</button>
+            <button type="button" data-picture-align="center">${t("水平居中")}</button>
+            <button type="button" data-picture-align="right">${t("右对齐")}</button>
+            <button type="button" data-picture-align="top">${t("顶端对齐")}</button>
+            <button type="button" data-picture-align="middle">${t("垂直居中")}</button>
+            <button type="button" data-picture-align="bottom">${t("底端对齐")}</button>
+            <button type="button" data-picture-distribute="distributeH">${t("横向分布")}</button>
+            <button type="button" data-picture-distribute="distributeV">${t("纵向分布")}</button>
+            <div>${t("参照位置")}</div>
+            <button type="button" data-align-ref="page">${t("对齐页面")}</button>
+            <button type="button" data-align-ref="margin">${t("对齐页边距")}</button>
           </section>
         </div>
       </div>
@@ -1930,30 +1967,30 @@ export class Ribbon {
     const library = PRESET_BULLETS.map((glyph) => bulletTileMarkup(glyph, false)).join("");
     return `
       <div class="ho-word-drop ho-word-split ho-word-bullet-drop">
-        <button type="button" data-act="bullet-toggle" title="项目符号">${RibbonIcons.bullet}</button>
-        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="项目符号库">${RibbonIcons.chevronDown}</button>
+        <button type="button" data-act="bullet-toggle" title="${t("项目符号")}">${RibbonIcons.bullet}</button>
+        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="${t("项目符号库")}">${RibbonIcons.chevronDown}</button>
         <div class="ho-word-outline-menu ho-word-bullet-menu">
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">最近使用过的项目符号</div>
+            <div class="ho-word-bullet-title">${t("最近使用过的项目符号")}</div>
             <div class="ho-word-bullet-grid" data-bullet-recent>${bulletTileMarkup(DEFAULT_BULLET, false)}</div>
           </div>
           <div class="ho-word-border-split"></div>
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">项目符号库</div>
+            <div class="ho-word-bullet-title">${t("项目符号库")}</div>
             <div class="ho-word-bullet-grid" data-bullet-library>
-              <button type="button" class="ho-word-bullet-tile ho-word-bullet-none" data-outline="clear" title="无">无</button>
+              <button type="button" class="ho-word-bullet-tile ho-word-bullet-none" data-outline="clear" title="${t("无")}">${t("无")}</button>
               ${library}
             </div>
           </div>
           <div class="ho-word-bullet-doc" data-bullet-doc-wrap hidden>
             <div class="ho-word-border-split"></div>
             <div class="ho-word-bullet-section">
-              <div class="ho-word-bullet-title">文档项目符号</div>
+              <div class="ho-word-bullet-title">${t("文档项目符号")}</div>
               <div class="ho-word-bullet-grid" data-bullet-doc></div>
             </div>
           </div>
           <div class="ho-word-border-split"></div>
-          <button type="button" data-bullet-custom="1">定义新项目符号...</button>
+          <button type="button" data-bullet-custom="1">${t("定义新项目符号...")}</button>
         </div>
       </div>
     `;
@@ -2010,30 +2047,30 @@ export class Ribbon {
     const library = PRESET_NUMBERINGS.map((preset) => numberingCardMarkup(preset, false)).join("");
     return `
       <div class="ho-word-drop ho-word-split ho-word-numbering-drop">
-        <button type="button" data-act="numbering-toggle" title="编号">${RibbonIcons.numbering}</button>
-        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="编号库">${RibbonIcons.chevronDown}</button>
+        <button type="button" data-act="numbering-toggle" title="${t("编号")}">${RibbonIcons.numbering}</button>
+        <button type="button" class="ho-word-split-arrow" data-drop-toggle title="${t("编号库")}">${RibbonIcons.chevronDown}</button>
         <div class="ho-word-outline-menu ho-word-numbering-menu">
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">最近使用过的编号格式</div>
+            <div class="ho-word-bullet-title">${t("最近使用过的编号格式")}</div>
             <div class="ho-word-numbering-grid" data-num-recent>${numberingCardMarkup(DEFAULT_NUMBERING, false)}</div>
           </div>
           <div class="ho-word-border-split"></div>
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">编号库</div>
+            <div class="ho-word-bullet-title">${t("编号库")}</div>
             <div class="ho-word-numbering-grid" data-num-library>
-              <button type="button" class="ho-word-numbering-card-btn ho-word-numbering-none" data-outline="clear" title="无">无</button>
+              <button type="button" class="ho-word-numbering-card-btn ho-word-numbering-none" data-outline="clear" title="${t("无")}">${t("无")}</button>
               ${library}
             </div>
           </div>
           <div class="ho-word-num-doc" data-num-doc-wrap hidden>
             <div class="ho-word-border-split"></div>
             <div class="ho-word-bullet-section">
-              <div class="ho-word-bullet-title">文档编号格式</div>
+              <div class="ho-word-bullet-title">${t("文档编号格式")}</div>
               <div class="ho-word-numbering-grid" data-num-doc></div>
             </div>
           </div>
           <div class="ho-word-border-split"></div>
-          <button type="button" data-num-custom="1">定义新的编号格式...</button>
+          <button type="button" data-num-custom="1">${t("定义新的编号格式...")}</button>
         </div>
       </div>
     `;
@@ -2059,36 +2096,36 @@ export class Ribbon {
   private outlineMarkup(): string {
     const library = PRESET_MULTILEVELS.map((preset) => multilevelPresetCardMarkup(preset, false)).join("");
     const levelButtons = Array.from({ length: 9 }, (_, ilvl) => {
-      return `<button type="button" class="ho-word-ml-level-chip" data-outline="level" data-ilvl="${ilvl}" title="${ilvl + 1} 级">${ilvl + 1}</button>`;
+      return `<button type="button" class="ho-word-ml-level-chip" data-outline="level" data-ilvl="${ilvl}" title="${t("{level} 级", { level: ilvl + 1 })}">${ilvl + 1}</button>`;
     }).join("");
     return `
       <div class="ho-word-drop ho-word-outline-drop">
-        <button type="button" class="ho-word-ml-trigger" data-drop-toggle title="多级列表。Tab 降低一级，Shift+Tab 提升一级">${RibbonIcons.list}${RibbonIcons.chevronDown}</button>
+        <button type="button" class="ho-word-ml-trigger" data-drop-toggle title="${t("多级列表。Tab 降低一级，Shift+Tab 提升一级")}">${RibbonIcons.list}${RibbonIcons.chevronDown}</button>
         <div class="ho-word-outline-menu ho-word-multilevel-menu">
           <div class="ho-word-ml-current-wrap" data-ml-current-wrap hidden>
             <div class="ho-word-bullet-section">
-              <div class="ho-word-bullet-title">当前列表</div>
+              <div class="ho-word-bullet-title">${t("当前列表")}</div>
               <div class="ho-word-numbering-grid" data-ml-current></div>
             </div>
             <div class="ho-word-border-split"></div>
           </div>
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">列表库</div>
+            <div class="ho-word-bullet-title">${t("列表库")}</div>
             <div class="ho-word-numbering-grid" data-ml-library>
-              <button type="button" class="ho-word-numbering-card-btn ho-word-numbering-none" data-outline="clear" title="无">无</button>
+              <button type="button" class="ho-word-numbering-card-btn ho-word-numbering-none" data-outline="clear" title="${t("无")}">${t("无")}</button>
               ${library}
             </div>
           </div>
           <div class="ho-word-border-split"></div>
           <div class="ho-word-bullet-section">
-            <div class="ho-word-bullet-title">更改列表级别</div>
+            <div class="ho-word-bullet-title">${t("更改列表级别")}</div>
             <div class="ho-word-ml-level-row">${levelButtons}</div>
           </div>
-          <button type="button" data-outline="promote">提升一级</button>
-          <button type="button" data-outline="demote">降低一级</button>
+          <button type="button" data-outline="promote">${t("提升一级")}</button>
+          <button type="button" data-outline="demote">${t("降低一级")}</button>
           <div class="ho-word-border-split"></div>
-          <button type="button" data-ml-custom="list">定义新的多级列表...</button>
-          <button type="button" data-ml-custom="style">定义新的列表样式...</button>
+          <button type="button" data-ml-custom="list">${t("定义新的多级列表...")}</button>
+          <button type="button" data-ml-custom="style">${t("定义新的列表样式...")}</button>
         </div>
       </div>
     `;
@@ -2098,118 +2135,122 @@ export class Ribbon {
     return `
       <div class="ho-word-ribbon-title">
         <div class="ho-word-tabs">
-          <button type="button" data-tab="home" class="is-on">开始</button>
-          <button type="button" data-tab="insert">插入</button>
-          <button type="button" data-tab="references">引用</button>
-          <button type="button" data-tab="review">审阅</button>
-          <button type="button" data-tab="view">视图</button>
-          <button type="button" data-tab="table" hidden>表格布局</button>
-          <button type="button" data-tab="picture" hidden>图片工具</button>
-          <button type="button" data-tab="band" hidden>页眉页脚</button>
+          <button type="button" data-tab="home" class="is-on">${t("开始")}</button>
+          <button type="button" data-tab="insert">${t("插入")}</button>
+          <button type="button" data-tab="references">${t("引用")}</button>
+          <button type="button" data-tab="review">${t("审阅")}</button>
+          <button type="button" data-tab="view">${t("视图")}</button>
+          <button type="button" data-tab="table" hidden>${t("表格布局")}</button>
+          <button type="button" data-tab="picture" hidden>${t("图片工具")}</button>
+          <button type="button" data-tab="band" hidden>${t("页眉页脚")}</button>
         </div>
         <div class="ho-word-qat">
-          <button type="button" data-act="undo" title="撤销 (Ctrl+Z)">撤销</button>
-          <button type="button" data-act="redo" title="重做 (Ctrl+Y)">重做</button>
+          <button type="button" data-act="undo" title="${t("撤销 (Ctrl+Z)")}">${t("撤销")}</button>
+          <button type="button" data-act="redo" title="${t("重做 (Ctrl+Y)")}">${t("重做")}</button>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-act="new" title="新建">新建</button>
-          <button type="button" data-act="open" title="打开">打开</button>
+          <button type="button" data-act="new" title="${t("新建")}">${t("新建")}</button>
+          <button type="button" data-act="open" title="${t("打开")}">${t("打开")}</button>
           <div class="ho-word-drop ho-word-demo-drop">
-            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}">示例${RibbonIcons.chevronDown}</button>
-            <nav class="ho-word-outline-menu ho-word-demo-menu" id="ho-word-demo-menu-${this.galleryId}" aria-label="在新标签页打开示例">
-              ${DEMO_DOCUMENTS.map(({ id, title }) => `<a href="?demo=${id}" target="_blank" rel="noopener">${title}</a>`).join("")}
+            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}">${t("示例")}${RibbonIcons.chevronDown}</button>
+            <nav class="ho-word-outline-menu ho-word-demo-menu" id="ho-word-demo-menu-${this.galleryId}" aria-label="${t("在新标签页打开示例")}">
+              ${DEMO_DOCUMENTS.map(({ id, title }) => `<a href="?demo=${id}&amp;lang=${currentLocale()}" target="_blank" rel="noopener">${t(title)}</a>`).join("")}
             </nav>
           </div>
-          <button type="button" data-act="save" title="保存">保存</button>
+          <button type="button" data-act="save" title="${t("保存")}">${t("保存")}</button>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-act="print" title="打印 (Ctrl+P)">打印</button>
-          <select data-select="zoom" title="缩放">${ZOOM_LEVELS.map((level) => `<option value="${level}">${level * 100}%</option>`).join("")}</select>
+          <button type="button" data-act="print" title="${t("打印 (Ctrl+P)")}">${t("打印")}</button>
+          <select data-select="zoom" title="${t("缩放")}">${ZOOM_LEVELS.map((level) => `<option value="${level}">${level * 100}%</option>`).join("")}</select>
+          ${this.actions.changeLocale ? `<select data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
+            <option value="zh-CN" lang="zh-CN" ${currentLocale() === "zh-CN" ? "selected" : ""}>简体中文</option>
+            <option value="en" lang="en" ${currentLocale() === "en" ? "selected" : ""}>English</option>
+          </select>` : ""}
         </div>
-        <div class="ho-word-caption" data-caption>空文档</div>
+        <div class="ho-word-caption" data-caption>${t("空文档")}</div>
       </div>
       <div class="ho-word-ribbon-page" data-page="home">
-        <section class="ho-word-group" role="group" aria-label="剪贴板">
+        <section class="ho-word-group" role="group" aria-label="${t("剪贴板")}">
           <div class="ho-word-group-body ho-word-clip">
-            <button type="button" class="ho-word-big" data-act="paste" title="粘贴 (Ctrl+V)">${RibbonIcons.paste}<span>粘贴</span></button>
+            <button type="button" class="ho-word-big" data-act="paste" title="${t("粘贴 (Ctrl+V)")}">${RibbonIcons.paste}<span>${t("粘贴")}</span></button>
             <div class="ho-word-stack">
-              <button type="button" data-act="cut" title="剪切 (Ctrl+X)">${RibbonIcons.cut}<span>剪切</span></button>
-              <button type="button" data-act="copy" title="复制 (Ctrl+C)">${RibbonIcons.copy}<span>复制</span></button>
-              <button type="button" data-act="format-painter" title="格式刷：单击刷一次，双击连续刷 (Ctrl+Shift+C / Ctrl+Shift+V)">${RibbonIcons.formatPainter}<span>格式刷</span></button>
+              <button type="button" data-act="cut" title="${t("剪切 (Ctrl+X)")}">${RibbonIcons.cut}<span>${t("剪切")}</span></button>
+              <button type="button" data-act="copy" title="${t("复制 (Ctrl+C)")}">${RibbonIcons.copy}<span>${t("复制")}</span></button>
+              <button type="button" data-act="format-painter" title="${t("格式刷：单击刷一次，双击连续刷 (Ctrl+Shift+C / Ctrl+Shift+V)")}">${RibbonIcons.formatPainter}<span>${t("格式刷")}</span></button>
             </div>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="字体">
+        <section class="ho-word-group" role="group" aria-label="${t("字体")}">
           <div class="ho-word-group-body ho-word-font">
             <div class="ho-word-row">
-              <select data-select="font" title="字体">${fontSelectMarkup()}</select>
+              <select data-select="font" title="${t("字体")}">${fontSelectMarkup()}</select>
               <select data-select="size">${SIZES.map((size) => `<option value="${size}">${size}</option>`).join("")}</select>
-              ${iconButton("size-up", "增大字号", RibbonIcons.growFont)}
-              ${iconButton("size-down", "减小字号", RibbonIcons.shrinkFont)}
+              ${iconButton("size-up", t("增大字号"), RibbonIcons.growFont)}
+              ${iconButton("size-down", t("减小字号"), RibbonIcons.shrinkFont)}
               ${this.caseMarkup()}
-              <button type="button" data-act="clear" title="清除所有格式">${RibbonIcons.clearFormat}</button>
+              <button type="button" data-act="clear" title="${t("清除所有格式")}">${RibbonIcons.clearFormat}</button>
             </div>
             <div class="ho-word-row">
-              ${iconButton("bold", "加粗 (Ctrl+B)", RibbonIcons.bold)}
-              ${iconButton("italic", "倾斜 (Ctrl+I)", RibbonIcons.italic)}
-              ${iconButton("underline", "下划线 (Ctrl+U)", RibbonIcons.underline)}
-              ${iconButton("strike", "删除线", RibbonIcons.strike)}
-              ${iconButton("subscript", "下标", RibbonIcons.subscript)}
-              ${iconButton("superscript", "上标", RibbonIcons.superscript)}
+              ${iconButton("bold", t("加粗 (Ctrl+B)"), RibbonIcons.bold)}
+              ${iconButton("italic", t("倾斜 (Ctrl+I)"), RibbonIcons.italic)}
+              ${iconButton("underline", t("下划线 (Ctrl+U)"), RibbonIcons.underline)}
+              ${iconButton("strike", t("删除线"), RibbonIcons.strike)}
+              ${iconButton("subscript", t("下标"), RibbonIcons.subscript)}
+              ${iconButton("superscript", t("上标"), RibbonIcons.superscript)}
               <div class="ho-word-drop">
-                <button type="button" class="ho-word-color-cmd" data-drop-toggle title="突出显示">${RibbonIcons.highlight}<span data-swatch="highlight"></span></button>
+                <button type="button" class="ho-word-color-cmd" data-drop-toggle title="${t("突出显示")}">${RibbonIcons.highlight}<span data-swatch="highlight"></span></button>
                 <div class="ho-word-palette ho-word-palette-fill">
-                  <button type="button" data-fill="none" class="ho-word-palette-none">无颜色</button>
+                  <button type="button" data-fill="none" class="ho-word-palette-none">${t("无颜色")}</button>
                   ${HIGHLIGHTS.map((fill) => `<button type="button" data-fill="${fill}" style="background:${fill}"></button>`).join("")}
                   ${moreColors("fill")}
                 </div>
               </div>
               <div class="ho-word-drop">
-                <button type="button" class="ho-word-color-cmd" data-drop-toggle title="字体颜色">${RibbonIcons.fontColor}<span data-swatch="color"></span></button>
+                <button type="button" class="ho-word-color-cmd" data-drop-toggle title="${t("字体颜色")}">${RibbonIcons.fontColor}<span data-swatch="color"></span></button>
                 ${textColorPaletteMarkup()}
               </div>
-              <button type="button" data-act="shading" title="字符底纹">${RibbonIcons.charShading}</button>
-              <button type="button" data-act="enclosed" title="带圈字符">${RibbonIcons.enclosedChar}</button>
+              <button type="button" data-act="shading" title="${t("字符底纹")}">${RibbonIcons.charShading}</button>
+              <button type="button" data-act="enclosed" title="${t("带圈字符")}">${RibbonIcons.enclosedChar}</button>
             </div>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="段落">
+        <section class="ho-word-group" role="group" aria-label="${t("段落")}">
           <div class="ho-word-group-body ho-word-para">
             <div class="ho-word-row">
               ${this.bulletMarkup()}
               ${this.numberingMarkup()}
               ${this.outlineMarkup()}
-              ${iconButton("indent-less", "减少缩进", RibbonIcons.indentLess)}
-              ${iconButton("indent-more", "增加缩进", RibbonIcons.indentMore)}
+              ${iconButton("indent-less", t("减少缩进"), RibbonIcons.indentLess)}
+              ${iconButton("indent-more", t("增加缩进"), RibbonIcons.indentMore)}
               <div class="ho-word-drop">
-                <button type="button" data-drop-toggle title="首行和悬挂缩进">${RibbonIcons.firstLine}</button>
+                <button type="button" data-drop-toggle title="${t("首行和悬挂缩进")}">${RibbonIcons.firstLine}</button>
                 <div class="ho-word-outline-menu">
-                  <button type="button" data-indent="none">无首行缩进</button>
-                  <button type="button" data-indent="first2">首行 2 字</button>
-                  <button type="button" data-indent="hang2">悬挂 2 字</button>
+                  <button type="button" data-indent="none">${t("无首行缩进")}</button>
+                  <button type="button" data-indent="first2">${t("首行 2 字")}</button>
+                  <button type="button" data-indent="hang2">${t("悬挂 2 字")}</button>
                 </div>
               </div>
               ${this.asianLayoutMarkup()}
-              ${iconButton("sort", "排序", RibbonIcons.sort)}
-              ${iconButton("show-marks", "显示/隐藏编辑标记", RibbonIcons.showMarks)}
+              ${iconButton("sort", t("排序"), RibbonIcons.sort)}
+              ${iconButton("show-marks", t("显示/隐藏编辑标记"), RibbonIcons.showMarks)}
             </div>
             <div class="ho-word-row">
-              ${iconButton("align-left", "左对齐", RibbonIcons.alignLeft)}
-              ${iconButton("align-center", "居中", RibbonIcons.alignCenter)}
-              ${iconButton("align-right", "右对齐", RibbonIcons.alignRight)}
-              ${iconButton("align-both", "两端对齐", RibbonIcons.alignBoth)}
+              ${iconButton("align-left", t("左对齐"), RibbonIcons.alignLeft)}
+              ${iconButton("align-center", t("居中"), RibbonIcons.alignCenter)}
+              ${iconButton("align-right", t("右对齐"), RibbonIcons.alignRight)}
+              ${iconButton("align-both", t("两端对齐"), RibbonIcons.alignBoth)}
               <div class="ho-word-drop">
-                <button type="button" data-drop-toggle title="行距和段距">${RibbonIcons.spacing}</button>
+                <button type="button" data-drop-toggle title="${t("行距和段距")}">${RibbonIcons.spacing}</button>
                 <div class="ho-word-outline-menu">
                   <button type="button" data-spacing="1">1.0</button>
                   <button type="button" data-spacing="1.15">1.15</button>
                   <button type="button" data-spacing="1.5">1.5</button>
                   <button type="button" data-spacing="2">2.0</button>
-                  <button type="button" data-spacing="exact28">固定 28 磅</button>
+                  <button type="button" data-spacing="exact28">${t("固定 28 磅")}</button>
                   <div class="ho-word-border-split"></div>
-                  <button type="button" data-gap="0">段距 0</button>
-                  <button type="button" data-gap="before6">段前 6 磅</button>
-                  <button type="button" data-gap="after6">段后 6 磅</button>
-                  <button type="button" data-gap="after8">段后 8 磅</button>
-                  <button type="button" data-gap="both6">段前段后 6 磅</button>
+                  <button type="button" data-gap="0">${t("段距 0")}</button>
+                  <button type="button" data-gap="before6">${t("段前 6 磅")}</button>
+                  <button type="button" data-gap="after6">${t("段后 6 磅")}</button>
+                  <button type="button" data-gap="after8">${t("段后 8 磅")}</button>
+                  <button type="button" data-gap="both6">${t("段前段后 6 磅")}</button>
                 </div>
               </div>
               ${this.paraShadingMarkup()}
@@ -2217,53 +2258,53 @@ export class Ribbon {
             </div>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="样式">
+        <section class="ho-word-group" role="group" aria-label="${t("样式")}">
           <div class="ho-word-group-body">${styleGalleryMarkup(`ho-word-style-gallery-${this.galleryId}`)}</div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="编辑">
+        <section class="ho-word-group" role="group" aria-label="${t("编辑")}">
           <div class="ho-word-group-body ho-word-edit">
-            <button type="button" data-act="find-open" title="查找 (Ctrl+F)">${RibbonIcons.find}<span>查找</span></button>
-            <button type="button" data-act="find-replace" title="替换 (Ctrl+H)">${RibbonIcons.replace}<span>替换</span></button>
-            <button type="button" data-act="selection-pane" title="选择窗格">${RibbonIcons.selectionPane}<span>选择窗格</span></button>
+            <button type="button" data-act="find-open" title="${t("查找 (Ctrl+F)")}">${RibbonIcons.find}<span>${t("查找")}</span></button>
+            <button type="button" data-act="find-replace" title="${t("替换 (Ctrl+H)")}">${RibbonIcons.replace}<span>${t("替换")}</span></button>
+            <button type="button" data-act="selection-pane" title="${t("选择窗格")}">${RibbonIcons.selectionPane}<span>${t("选择窗格")}</span></button>
           </div>
         </section>
       </div>
       <div class="ho-word-ribbon-page" data-page="insert" hidden>
-        <section class="ho-word-group" role="group" aria-label="页面">
+        <section class="ho-word-group" role="group" aria-label="${t("页面")}">
           <div class="ho-word-group-body ho-word-insert">
             ${coverGalleryMarkup(`ho-word-cover-gallery-${this.galleryId}`)}
-            <button type="button" class="ho-word-big" data-act="insert-blank-page" title="在光标处插入一页空白">${RibbonIcons.blankPage}<span>空白页</span></button>
-            <button type="button" class="ho-word-big" data-act="insert-page-break" title="从这里另起一页">${RibbonIcons.pageBreak}<span>分页符</span></button>
+            <button type="button" class="ho-word-big" data-act="insert-blank-page" title="${t("在光标处插入一页空白")}">${RibbonIcons.blankPage}<span>${t("空白页")}</span></button>
+            <button type="button" class="ho-word-big" data-act="insert-page-break" title="${t("从这里另起一页")}">${RibbonIcons.pageBreak}<span>${t("分页符")}</span></button>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="表格">
+        <section class="ho-word-group" role="group" aria-label="${t("表格")}">
           <div class="ho-word-group-body ho-word-insert">
             ${tableGridMarkup()}
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="插图">
+        <section class="ho-word-group" role="group" aria-label="${t("插图")}">
           <div class="ho-word-group-body ho-word-insert">
-            <button type="button" class="ho-word-big" data-act="insert-picture" title="插入图片">${RibbonIcons.picture}<span>图片</span></button>
+            <button type="button" class="ho-word-big" data-act="insert-picture" title="${t("插入图片")}">${RibbonIcons.picture}<span>${t("图片")}</span></button>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="链接">
+        <section class="ho-word-group" role="group" aria-label="${t("链接")}">
           <div class="ho-word-group-body ho-word-insert">
             ${this.linkMarkup()}
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="批注">
+        <section class="ho-word-group" role="group" aria-label="${t("批注")}">
           <div class="ho-word-group-body ho-word-insert">
-            <button type="button" class="ho-word-big" data-act="new-comment" title="新建批注">${RibbonIcons.comment}<span>批注</span></button>
+            <button type="button" class="ho-word-big" data-act="new-comment" title="${t("新建批注")}">${RibbonIcons.comment}<span>${t("批注")}</span></button>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="页眉和页脚">
+        <section class="ho-word-group" role="group" aria-label="${t("页眉和页脚")}">
           <div class="ho-word-group-body ho-word-insert">
             ${this.headerMarkup()}
-            <button type="button" class="ho-word-big" data-act="edit-footer" title="编辑页脚">${RibbonIcons.footer}<span>页脚</span></button>
-            <button type="button" class="ho-word-big" data-act="page-number" title="在页眉或页脚插入页码">${RibbonIcons.pageNumber}<span>页码</span></button>
+            <button type="button" class="ho-word-big" data-act="edit-footer" title="${t("编辑页脚")}">${RibbonIcons.footer}<span>${t("页脚")}</span></button>
+            <button type="button" class="ho-word-big" data-act="page-number" title="${t("在页眉或页脚插入页码")}">${RibbonIcons.pageNumber}<span>${t("页码")}</span></button>
           </div>
         </section>
-        <section class="ho-word-group" role="group" aria-label="文本">
+        <section class="ho-word-group" role="group" aria-label="${t("文本")}">
           <div class="ho-word-group-body ho-word-insert">${this.textBoxMarkup()}</div>
         </section>
       </div>
@@ -2272,56 +2313,56 @@ export class Ribbon {
       ${viewMarkup()}
       ${wordCountMarkup()}
       <div class="ho-word-ribbon-page ho-word-band-page" data-page="band" hidden>
-        <section class="ho-word-group ho-word-band-group" aria-label="页眉页脚导航">
-          <button type="button" data-act="edit-header">转至页眉</button>
-          <button type="button" data-act="edit-footer">转至页脚</button>
-          <button type="button" data-act="band-previous">上一节</button>
-          <button type="button" data-act="band-next">下一节</button>
+        <section class="ho-word-group ho-word-band-group" aria-label="${t("页眉页脚导航")}">
+          <button type="button" data-act="edit-header">${t("转至页眉")}</button>
+          <button type="button" data-act="edit-footer">${t("转至页脚")}</button>
+          <button type="button" data-act="band-previous">${t("上一节")}</button>
+          <button type="button" data-act="band-next">${t("下一节")}</button>
         </section>
-        <section class="ho-word-group ho-word-band-group" aria-label="插入页眉页脚内容">
-          <button type="button" data-act="band-page-number">页码</button>
-          <button type="button" data-act="band-date">日期和时间</button>
-          <button type="button" data-act="insert-picture">图片</button>
-          <select data-band-field aria-label="插入域">
-            <option value="">插入域</option>
-            <option value="PAGE">当前页码</option>
-            <option value="NUMPAGES">文档总页数</option>
-            <option value="SECTIONPAGES">本节总页数</option>
+        <section class="ho-word-group ho-word-band-group" aria-label="${t("插入页眉页脚内容")}">
+          <button type="button" data-act="band-page-number">${t("页码")}</button>
+          <button type="button" data-act="band-date">${t("日期和时间")}</button>
+          <button type="button" data-act="insert-picture">${t("图片")}</button>
+          <select data-band-field aria-label="${t("插入域")}">
+            <option value="">${t("插入域")}</option>
+            <option value="PAGE">${t("当前页码")}</option>
+            <option value="NUMPAGES">${t("文档总页数")}</option>
+            <option value="SECTIONPAGES">${t("本节总页数")}</option>
           </select>
         </section>
-        <section class="ho-word-group ho-word-band-group" aria-label="节与页面选项">
-          <button type="button" data-act="title-page" aria-pressed="false">首页不同</button>
-          <button type="button" data-act="even-odd" aria-pressed="false">奇偶页不同</button>
-          <button type="button" data-act="band-link" aria-pressed="false">链接到上一节</button>
-          <button type="button" data-act="band-body" aria-pressed="true">显示正文</button>
+        <section class="ho-word-group ho-word-band-group" aria-label="${t("节与页面选项")}">
+          <button type="button" data-act="title-page" aria-pressed="false">${t("首页不同")}</button>
+          <button type="button" data-act="even-odd" aria-pressed="false">${t("奇偶页不同")}</button>
+          <button type="button" data-act="band-link" aria-pressed="false">${t("链接到上一节")}</button>
+          <button type="button" data-act="band-body" aria-pressed="true">${t("显示正文")}</button>
         </section>
-        <section class="ho-word-group ho-word-band-distances" aria-label="页眉页脚位置">
-          <label>页眉距顶端 <input data-band-distance="header" type="number" min="0" step="0.05"> 厘米</label>
-          <label>页脚距底端 <input data-band-distance="footer" type="number" min="0" step="0.05"> 厘米</label>
+        <section class="ho-word-group ho-word-band-distances" aria-label="${t("页眉页脚位置")}">
+          <label>${t("页眉距顶端")} <input data-band-distance="header" type="number" min="0" step="0.05"> ${t("厘米")}</label>
+          <label>${t("页脚距底端")} <input data-band-distance="footer" type="number" min="0" step="0.05"> ${t("厘米")}</label>
         </section>
         <section class="ho-word-band-close">
-          <button type="button" data-act="band-close" title="退出页眉页脚编辑 (Esc)">关闭页眉页脚</button>
+          <button type="button" data-act="band-close" title="${t("退出页眉页脚编辑 (Esc)")}">${t("关闭页眉页脚")}</button>
         </section>
       </div>
       <div class="ho-word-ribbon-page ho-picture-page" data-page="picture" hidden>
         ${textBoxToolsMarkup()}
         ${pictureAdjustmentMarkup()}
         ${pictureStylesMarkup()}
-        <section class="ho-word-group ho-picture-group" role="group" aria-label="排列">
+        <section class="ho-word-group ho-picture-group" role="group" aria-label="${t("排列")}">
           <div class="ho-word-group-body ho-word-insert ho-picture-position-tools">
             ${this.picturePlaceMarkup()}
             ${this.pictureWrapMarkup()}
             ${this.pictureArrangeMarkup()}
-            <button type="button" class="ho-word-big" data-act="selection-pane" title="选择窗格">${RibbonIcons.selectionPane}<span>选择窗格</span></button>
+            <button type="button" class="ho-word-big" data-act="selection-pane" title="${t("选择窗格")}">${RibbonIcons.selectionPane}<span>${t("选择窗格")}</span></button>
           </div>
         </section>
-        <section class="ho-word-group ho-picture-group" role="group" aria-label="大小">
+        <section class="ho-word-group ho-picture-group" role="group" aria-label="${t("大小")}">
           <div class="ho-word-group-body">
             ${pictureCropMarkup()}
             <div class="ho-word-picture-size">
-              <label>宽度<input type="number" min="0.2" step="0.01" data-picture-size="width" aria-label="宽度（厘米）" /><span>cm</span></label>
-              <label>高度<input type="number" min="0.2" step="0.01" data-picture-size="height" aria-label="高度（厘米）" /><span>cm</span></label>
-              <label class="ho-word-picture-lock"><input type="checkbox" data-picture-lock checked />锁定纵横比</label>
+              <label>${t("宽度")}<input type="number" min="0.2" step="0.01" data-picture-size="width" aria-label="${t("宽度（厘米）")}" /><span>cm</span></label>
+              <label>${t("高度")}<input type="number" min="0.2" step="0.01" data-picture-size="height" aria-label="${t("高度（厘米）")}" /><span>cm</span></label>
+              <label class="ho-word-picture-lock"><input type="checkbox" data-picture-lock checked />${t("锁定纵横比")}</label>
             </div>
           </div>
         </section>
@@ -2329,22 +2370,34 @@ export class Ribbon {
       <div class="ho-picture-feedback" data-picture-feedback role="status" hidden></div>
       ${tableLayoutMarkup(this.borders.markup())}
       <div class="ho-word-findbar" data-findbar hidden>
-        <input type="text" data-find placeholder="查找" />
-        <input type="text" data-replace placeholder="替换为" />
-        <label><input type="checkbox" data-match-case />区分大小写</label>
-        <button type="button" data-act="find-prev" title="上一个 (Shift+Enter)">上一个</button>
-        <button type="button" data-act="find-next" title="下一个 (Enter)">下一个</button>
-        <button type="button" data-act="replace-one">替换</button>
-        <button type="button" data-act="replace-all">全部替换</button>
+        <input type="text" data-find placeholder="${t("查找")}" />
+        <input type="text" data-replace placeholder="${t("替换为")}" />
+        <label><input type="checkbox" data-match-case />${t("区分大小写")}</label>
+        <button type="button" data-act="find-prev" title="${t("上一个 (Shift+Enter)")}">${t("上一个")}</button>
+        <button type="button" data-act="find-next" title="${t("下一个 (Enter)")}">${t("下一个")}</button>
+        <button type="button" data-act="replace-one">${t("替换")}</button>
+        <button type="button" data-act="replace-all">${t("全部替换")}</button>
         <span data-find-status></span>
-        <button type="button" data-act="find-close" title="关闭 (Esc)">关闭</button>
+        <button type="button" data-act="find-close" title="${t("关闭 (Esc)")}">${t("关闭")}</button>
       </div>
     `;
   }
 }
 
 function moreColors(kind: "text" | "fill"): string {
-  return `<button type="button" data-custom-color="${kind}" class="ho-word-palette-more">${RibbonIcons.palette}更多颜色...</button>`;
+  return `<button type="button" data-custom-color="${kind}" class="ho-word-palette-more">${RibbonIcons.palette}${t("更多颜色...")}</button>`;
+}
+
+function createDialogs() {
+  return {
+    asian: new AsianLayoutDialog(),
+    bullet: new BulletDialog(),
+    color: new ColorDialog(),
+    enclosed: new EnclosedDialog(),
+    multilevel: new MultilevelDialog(),
+    numbering: new NumberingDialog(),
+    sort: new SortDialog(),
+  };
 }
 
 function firstLineKind(indent: RibbonState["indent"]): "none" | "first2" | "hang2" {
@@ -2353,7 +2406,7 @@ function firstLineKind(indent: RibbonState["indent"]): "none" | "first2" | "hang
 
 function noteList(items: { id: string; text: string }[]): string {
   if (!items.length) {
-    return '<span class="ho-word-review-empty">暂无脚注</span>';
+    return `<span class="ho-word-review-empty">${t("暂无脚注")}</span>`;
   }
   return items
     .map((item, index) => `<button type="button" data-note-id="${escapeHtml(item.id)}">${index + 1}：${escapeHtml(item.text)}</button>`)
@@ -2434,7 +2487,7 @@ function placeLabel(place: PicturePlace): string {
     "bottom-center": "下中",
     "bottom-right": "右下",
   };
-  return names[place];
+  return t(names[place]);
 }
 
 function cmText(px: number | undefined): string {
@@ -2464,7 +2517,7 @@ function numberingCardMarkup(preset: NumberingPreset, active: boolean): string {
 function multilevelPresetCardMarkup(preset: MultilevelPreset, active: boolean): string {
   const rows = multilevelSamples(preset.levels, !!preset.linkHeading);
   const body = multilevelRowsInnerMarkup(rows);
-  const title = rows.map((row) => `${row.label}${row.heading ? ` ${row.heading}` : ""}`).join(" / ");
+  const title = rows.map((row) => `${row.label}${row.heading ? ` ${localizedListHeading(row.heading)}` : ""}`).join(" / ");
   return `<button type="button" class="ho-word-numbering-card-btn ho-word-multilevel-card-btn${active ? " is-on" : ""}" data-ml-preset="${escapeHtml(preset.id)}" title="${escapeHtml(title)}">${body}</button>`;
 }
 
@@ -2477,7 +2530,7 @@ function multilevelRowsInnerMarkup(rows: MultilevelPreviewRow[]): string {
   return rows
     .map((row) => {
       const indent = row.ilvl * 7;
-      const heading = row.heading ? `<span class="ho-word-ml-sample-heading">${escapeHtml(row.heading)}</span>` : "";
+      const heading = row.heading ? `<span class="ho-word-ml-sample-heading">${escapeHtml(localizedListHeading(row.heading))}</span>` : "";
       const label = row.label
         ? `<span class="ho-word-ml-sample-label">${escapeHtml(row.label)}</span>`
         : "";

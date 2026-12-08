@@ -6,6 +6,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         editor: resolve(import.meta.dirname, "index.html"),
+        aboutEnglish: resolve(import.meta.dirname, "en/about/index.html"),
         about: resolve(import.meta.dirname, "about/index.html"),
       },
     },

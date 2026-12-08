@@ -1,7 +1,7 @@
 export const DEMO_DOCUMENTS = [
-  { id: "toc", title: "目录与大纲", file: "toc-demo.docx" },
-  { id: "table", title: "表格版式", file: "table-demo.docx" },
-  { id: "review", title: "批注与修订", file: "review-demo.docx" },
+  { id: "toc", title: "目录与大纲", file: "toc-demo.docx", englishFile: "toc-demo-en.docx" },
+  { id: "table", title: "表格版式", file: "table-demo.docx", englishFile: "table-demo-en.docx" },
+  { id: "review", title: "批注与修订", file: "review-demo.docx", englishFile: "review-demo-en.docx" },
   { id: "header", title: "页眉、页脚与分节", file: "header-demo.docx" },
   { id: "paragraph", title: "段落排版", file: "paragraph-demo.docx" },
   { id: "mix", title: "中西文混排", file: "mix-demo.docx" },

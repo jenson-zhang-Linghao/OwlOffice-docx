@@ -36,7 +36,6 @@ export interface TocHeading {
   text: string;
 }
 
-const TOC_TITLE = "目录";
 
 export function headingLevelFromName(name: string | undefined): number | undefined {
   if (!name) {
@@ -124,11 +123,11 @@ export function collectHeadings(document: Document, maxLevel: number): TocHeadin
 }
 
 /** 没有目录时插在 anchor 前面；已有目录则按当前标题重做条目。 */
-export function syncToc(document: Document, insertBefore: Paragraph | null): void {
+export function syncToc(document: Document, insertBefore: Paragraph | null, title = "目录"): void {
   ensureTocStyles(document);
   let starts = document.paragraphs.toArray().filter(isTocStart);
   if (!starts.length) {
-    const start = makeStart(document, 3);
+    const start = makeStart(document, 3, title);
     if (insertBefore) {
       document.insertParagraphBefore(insertBefore, start);
     } else {
@@ -269,10 +268,10 @@ function rebuildAround(document: Document, start: Paragraph): void {
   if (startsOnEntry) document.removeParagraph(start);
 }
 
-function makeStart(document: Document, maxLevel: number): Paragraph {
+function makeStart(document: Document, maxLevel: number, title: string): Paragraph {
   const paragraph = new Paragraph(document.nextParagraphId());
   const block = new Block();
-  block.text = TOC_TITLE;
+  block.text = title;
   block.style = { bold: true, color: "#1F4E79", fontSizePx: 22, fontFamily: "黑体", wEastAsia: "黑体", wAscii: "黑体" };
   paragraph.addBlock(block);
   paragraph.attrs = { textAlign: "center", snapToGrid: "0", widowControl: "0" };

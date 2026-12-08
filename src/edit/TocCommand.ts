@@ -23,7 +23,7 @@ export class TocCommand implements EditCommand {
   private afterWords: LinkedNode<Word>[] = [];
   private caretParagraph: Paragraph | null = null;
 
-  constructor(private readonly ctx: EditContext) {}
+  constructor(private readonly ctx: EditContext, private readonly title?: string) {}
 
   do(): void {
     const document = this.ctx.documentOf({ slot: "body" });
@@ -42,7 +42,7 @@ export class TocCommand implements EditCommand {
       const hasToc = this.before.some(isTocStart);
       const anchor = hasToc ? null : this.caretParagraph && this.before.includes(this.caretParagraph)
         ? this.caretParagraph : document.paragraphs.head?.data ?? null;
-      syncToc(document, anchor);
+      syncToc(document, anchor, this.title);
       this.after = document.paragraphs.toArray();
       this.afterMarks = snapMarks(this.after);
       this.rebuildWords(document);

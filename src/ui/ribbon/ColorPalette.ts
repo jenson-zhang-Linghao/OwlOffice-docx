@@ -1,3 +1,4 @@
+import { t } from "../locale";
 /** Word「字体颜色」下拉：自动、主题颜色、标准色、更多颜色。 */
 
 import { RibbonIcons } from "./RibbonIcons";
@@ -30,33 +31,33 @@ export function normalizeColor(value: string | undefined): string {
 
 export function textColorPaletteMarkup(): string {
   return `<div class="ho-word-palette ho-word-palette-text">
-      <button type="button" data-color="auto" class="ho-word-palette-auto" title="自动">自动</button>
+      <button type="button" data-color="auto" class="ho-word-palette-auto" title="${t("自动")}">${t("自动")}</button>
       ${paletteColorsMarkup("data-color")}
       <div class="ho-word-palette-split"></div>
-      <button type="button" data-custom-color="text" class="ho-word-palette-more" title="更多颜色">
-        ${RibbonIcons.palette}更多颜色...
+      <button type="button" data-custom-color="text" class="ho-word-palette-more" title="${t("更多颜色")}">
+        ${RibbonIcons.palette}${t("更多颜色...")}
       </button>
     </div>`;
 }
 
 export function shadingColorPaletteMarkup(): string {
   return `<div class="ho-word-palette ho-word-palette-shading">
-      <button type="button" data-para-shade="none" class="ho-word-palette-none" title="无颜色">无颜色</button>
+      <button type="button" data-para-shade="none" class="ho-word-palette-none" title="${t("无颜色")}">${t("无颜色")}</button>
       ${paletteColorsMarkup("data-para-shade")}
       <div class="ho-word-palette-split"></div>
-      <button type="button" data-custom-color="para-shading" class="ho-word-palette-more" title="更多颜色">
-        ${RibbonIcons.palette}更多颜色...
+      <button type="button" data-custom-color="para-shading" class="ho-word-palette-more" title="${t("更多颜色")}">
+        ${RibbonIcons.palette}${t("更多颜色...")}
       </button>
     </div>`;
 }
 
 export function paletteColorsMarkup(attribute: "data-color" | "data-para-shade" | "data-textbox-color"): string {
   const theme = [...THEME_BASES, ...themeShadeRows().flat()];
-  return `<div class="ho-word-palette-label">主题颜色</div>
+  return `<div class="ho-word-palette-label">${t("主题颜色")}</div>
       <div class="ho-word-palette-theme">
         ${theme.map((color, index) => swatch(attribute, color, index < 10 ? "theme-base" : "")).join("")}
       </div>
-      <div class="ho-word-palette-label">标准色</div>
+      <div class="ho-word-palette-label">${t("标准色")}</div>
       <div class="ho-word-palette-standard">
         ${STANDARD_COLORS.map((color) => swatch(attribute, color)).join("")}
       </div>`;

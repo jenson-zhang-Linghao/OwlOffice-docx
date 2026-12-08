@@ -1,3 +1,4 @@
+import { localizedListHeading, t } from "../locale";
 import {
   multilevelSamples,
   PRESET_MULTILEVELS,
@@ -35,39 +36,39 @@ export class MultilevelDialog {
     this.root.className = "ho-word-color-dialog ho-word-multilevel-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card ho-word-multilevel-card" role="dialog" aria-label="定义新的多级列表">
-        <div class="ho-word-color-title" data-ml-title>定义新的多级列表</div>
+      <div class="ho-word-color-card ho-word-multilevel-card" role="dialog" aria-label="${t("定义新的多级列表")}">
+        <div class="ho-word-color-title" data-ml-title>${t("定义新的多级列表")}</div>
         <div class="ho-word-ml-levels" data-ml-levels>
           ${Array.from({ length: 9 }, (_, i) => `<button type="button" data-ml-level="${i}">${i + 1}</button>`).join("")}
         </div>
         <div class="ho-word-numbering-fields">
-          <label>编号样式：
+          <label>${t("编号样式：")}
             <select data-ml-fmt>
-              ${LEVEL_FORMATS.map((item) => `<option value="${item.value}">${item.label}</option>`).join("")}
+              ${LEVEL_FORMATS.map((item) => `<option value="${item.value}">${t(item.label)}</option>`).join("")}
             </select>
           </label>
-          <label>编号格式：
+          <label>${t("编号格式：")}
             <input type="text" maxlength="32" data-ml-pattern placeholder="%1." />
           </label>
-          <label>起始编号：
+          <label>${t("起始编号：")}
             <input type="number" min="1" max="9999" value="1" data-ml-start />
           </label>
-          <label>链接级别到样式：
+          <label>${t("链接级别到样式：")}
             <select data-ml-heading>
-              <option value="0">(无样式)</option>
-              ${Array.from({ length: 9 }, (_, i) => `<option value="${i + 1}">标题 ${i + 1}</option>`).join("")}
+              <option value="0">${t("(无样式)")}</option>
+              ${Array.from({ length: 9 }, (_, i) => `<option value="${i + 1}">${t("标题 {level}", { level: i + 1 })}</option>`).join("")}
             </select>
           </label>
         </div>
         <div class="ho-word-bullet-preview">
-          <span class="ho-word-bullet-preview-label">预览 (1~3 级)</span>
+          <span class="ho-word-bullet-preview-label">${t("预览 (1~3 级)")}</span>
           <div class="ho-word-numbering-preview-lines" data-ml-preview></div>
         </div>
         <div class="ho-word-color-foot">
           <div></div>
           <div class="ho-word-color-actions">
-            <button type="button" data-ml-ok>确定</button>
-            <button type="button" data-ml-cancel>取消</button>
+            <button type="button" data-ml-ok>${t("确定")}</button>
+            <button type="button" data-ml-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -163,6 +164,11 @@ export class MultilevelDialog {
     this.patternInput.focus();
   }
 
+  dispose(): void {
+    this.close();
+    this.root.remove();
+  }
+
   close(): void {
     this.root.hidden = true;
     this.onPick = null;
@@ -187,7 +193,7 @@ export class MultilevelDialog {
     this.preview.innerHTML = rows
       .map(
         (row) =>
-          `<div class="ho-word-numbering-preview-row" style="padding-left:${row.ilvl * 12}px"><span class="ho-word-numbering-preview-label">${escapeHtml(row.label)}${row.heading ? ` ${escapeHtml(row.heading)}` : ""}</span><span class="ho-word-numbering-bar"></span></div>`,
+          `<div class="ho-word-numbering-preview-row" style="padding-left:${row.ilvl * 12}px"><span class="ho-word-numbering-preview-label">${escapeHtml(row.label)}${row.heading ? ` ${escapeHtml(localizedListHeading(row.heading))}` : ""}</span><span class="ho-word-numbering-bar"></span></div>`,
       )
       .join("");
   }

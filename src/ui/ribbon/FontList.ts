@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import { cssFontStack } from "../../layout/measure/FontSpec";
 
 /** Word 开始菜单里常见的中文字体，加上 macOS 上能用的别名。 */
@@ -92,7 +93,7 @@ export function isListedFont(name: string): boolean {
 }
 
 export function fontSelectMarkup(): string {
-  return `<optgroup label="中文字体">${optionMarkup(CHINESE_FONTS)}</optgroup><optgroup label="西文字体">${optionMarkup(LATIN_FONTS)}</optgroup>`;
+  return `<optgroup label="${t("中文字体")}">${optionMarkup(CHINESE_FONTS)}</optgroup><optgroup label="${t("西文字体")}">${optionMarkup(LATIN_FONTS)}</optgroup>`;
 }
 
 function optionMarkup(fonts: readonly string[]): string {

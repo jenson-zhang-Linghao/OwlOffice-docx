@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { TableBorderFlags, TableBorderMode } from "../../edit/TableBorderApplier";
 import { RibbonIcons } from "./RibbonIcons";
 
@@ -65,19 +66,19 @@ export class BorderMenu {
       return `${split}<button type="button" data-border="${item.mode}">
         ${RibbonIcons.check}
         ${borderIcon(item.mode)}
-        ${item.label}
+        ${t(item.label)}
       </button>`;
     }).join("");
     return `
       <div class="ho-word-drop ho-word-border-drop">
-        <button type="button" data-drop-toggle data-border-toggle title="边框">
+        <button type="button" data-drop-toggle data-border-toggle title="${t("边框")}">
           ${borderIcon("bottom")}
           ${RibbonIcons.chevronDown}
         </button>
         <div class="ho-word-border-menu">
           <div class="ho-word-border-pen" data-keep-drop>
-            <label>粗细
-              <select data-border-size>${BORDER_SIZES.map((item) => `<option value="${item.size}">${item.label}</option>`).join("")}</select>
+            <label>${t("粗细")}
+              <select data-border-size>${BORDER_SIZES.map((item) => `<option value="${item.size}">${t(item.label)}</option>`).join("")}</select>
             </label>
             <div class="ho-word-border-colors">${BORDER_COLORS.map((color) => `<button type="button" data-border-color="${color}" style="background:${color}"></button>`).join("")}</div>
           </div>

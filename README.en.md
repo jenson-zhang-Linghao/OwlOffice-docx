@@ -1,0 +1,99 @@
+# Hump Word
+
+[简体中文](README.md) · [Open the editor](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=en) · [Product overview](https://jenson-zhang-linghao.github.io/hump-office-docx/en/about/) · [Live demos](#live-demos) · [MIT License](LICENSE)
+
+Hump Word is an open-source Word document editor that runs in the browser. It opens DOCX files and unencrypted Word 97–2003 DOC files, lays them out as pages, and saves edited documents as DOCX. Files are processed locally in the browser, including direct import of binary DOC files.
+
+Switch between **English** and **简体中文** in the top bar while editing. The editor remembers your choice. Add `?lang=en` or `?lang=zh-CN` to a link to open the editor in a particular language.
+
+## Live demos
+
+The **Demos** menu opens each example in its own tab. These three demos include English document text. The menu also gives you access to the rest of the sample library.
+
+| Demo | What to try |
+| --- | --- |
+| [Table of Contents and Outline](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=toc&lang=en) | Click a contents entry or turn on the Navigation Pane under **View** to jump to a heading. |
+| [Table Layout](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=table&lang=en) | Compare cell alignment, margins, and row heights. Select a cell to display **Table Layout** tools. |
+| [Comments and Track Changes](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=review&lang=en) | Inspect comments and tracked changes. Use the **Review** tab to navigate, accept, or reject changes. |
+
+## Features
+
+| Area | What you can do |
+| --- | --- |
+| Open and save | Open a local DOCX or DOC, create a blank document, and download it as DOCX. |
+| Pages and navigation | View, zoom, and print pages. Navigate using the outline, page thumbnails, or search results. Toggle rulers, gridlines, or Focus mode. |
+| Text and paragraphs | Edit Chinese and English text, use an input method, find and replace, and undo or redo edits. Adjust fonts, spacing, alignment, styles, and multilevel lists. |
+| Tables | Add rows and columns, merge or split cells, and adjust height, width, margins, and borders. View multipage tables with repeating header rows. |
+| Pictures and text boxes | Insert, resize, crop, and position pictures. Edit text boxes, wrap text around objects, and manage their order in the Selection Pane. |
+| Pages, headers, and footers | Insert covers, blank pages, and breaks. Edit section headers and footers, insert page numbers, and use different first, odd, or even pages. |
+| References and review | Insert tables of contents, notes, citations, captions, and cross-references. Add comments and accept or reject tracked changes. |
+
+Fidelity varies with the features used in the source document. Installed fonts can affect line breaks and pagination. See the [DOCX layout audit](docs/docx-layout-audit-web.md) for known compatibility details in Chinese.
+
+## Screenshots
+
+### English editor and document outline
+
+![English toolbar with the Navigation Pane and a paginated table of contents](docs/screenshots/editor-en.png)
+
+### Table layout and review tools
+
+The screenshots below show the Simplified Chinese interface.
+
+![Table layout tools and sample cells with different vertical alignments and margins](docs/screenshots/table-layout.png)
+
+![Review tools with tracked changes and a comment in the page margin](docs/screenshots/review.png)
+
+## How it works
+
+The TypeScript engine separates document content, page layout, and drawing. The reader imports data into a shared model and the layout engine measures and positions text, tables, and drawings before the Canvas 2D renderer paints each page.
+
+```mermaid
+flowchart LR
+  DOCX[".docx"] --> DocxReader
+  DOC[".doc"] --> DocReader
+  DocxReader --> Model["Document model"]
+  DocReader --> Model
+  Input["Keyboard, pointer, and IME"] --> Model
+  Model --> Stream["Text and object stream"]
+  Stream --> Layout["Measurement, line breaking, and pagination"]
+  Layout --> Canvas["Canvas 2D renderer"]
+  Model --> Writer["DocxWriter"]
+  Writer --> Output[".docx download"]
+```
+
+1. **Read**. [DocxReader](src/io/docx/reader/DocxReader.ts) parses OOXML parts and relationships. [DocReader](src/io/doc/DocReader.ts) reads the supported streams in legacy binary Word files.
+2. **Lay out**. [Document](src/model/document/Document.ts) stores content, styles, lists, and sections. [WordStreamBuilder](src/model/flatten/WordStreamBuilder.ts) builds character and object streams. [StoryLayout](src/layout/StoryLayout.ts) measures text and applies line breaking, pagination, and floating object wrapping.
+3. **Draw and edit**. [StoryPainter](src/render/story/StoryPainter.ts) draws the positioned content. [HitTester](src/selection/HitTester.ts) maps pointer coordinates to document positions. Editing commands update the model and lay out the affected content.
+4. **Save**. [DocxWriter](src/io/docx/writer/DocxWriter.ts) serializes the current model into a DOCX file for download. The layout specifications are collected in [docs/specs](docs/specs/README.md).
+
+## Getting started
+
+### In the browser
+
+1. Click **Open** to select a local `.docx` or `.doc` file, or choose **New**.
+2. Use the top toolbar to edit. Double-click a header or footer to edit it. Select a table cell for table layout tools.
+3. Click **Save** or press `Ctrl+S` / `Cmd+S` to download your DOCX.
+
+### Local development
+
+Use Node.js 20.19+ in the 20.x series or Node.js 22.12+ with npm. GitHub Actions uses Node.js 24.
+
+```bash
+git clone https://github.com/jenson-zhang-Linghao/hump-office-docx.git
+cd hump-office-docx
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. Append `?lang=en&demo=toc` to open the English table of contents demo.
+
+```bash
+npm test
+npm run test:watch
+npm run build
+```
+
+## License
+
+Source code is licensed under the [MIT License](LICENSE). Bundled fonts are distributed under their respective licenses.

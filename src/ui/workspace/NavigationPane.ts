@@ -1,3 +1,4 @@
+import { countLabel, localize, t } from "../locale";
 import type { Paragraph } from "../../model/block/Paragraph";
 import type { Document } from "../../model/document/Document";
 import { collectHeadings, type TocHeading } from "../../model/toc/Toc";
@@ -67,38 +68,38 @@ export class NavigationPane {
   constructor(private readonly host: NavigationHost) {
     this.el.className = "ho-word-navigation";
     this.el.hidden = true;
-    this.el.setAttribute("aria-label", "导航窗格");
+    this.el.dataset.l10nAriaLabel = "导航窗格";
     this.el.innerHTML = `
       <header class="ho-word-pane-header">
-        <span>导航</span>
-        <button type="button" class="ho-word-pane-close" data-nav-close aria-label="关闭导航窗格">×</button>
+        <span data-l10n="导航"></span>
+        <button type="button" class="ho-word-pane-close" data-nav-close data-l10n-aria-label="关闭导航窗格">×</button>
       </header>
       <div class="ho-word-nav-search">
-        <input type="search" aria-label="搜索文档" placeholder="搜索文档" autocomplete="off" />
-        <button type="button" data-nav-clear aria-label="清空搜索" hidden>×</button>
+        <input type="search" data-l10n-aria-label="搜索文档" data-l10n-placeholder="搜索文档" autocomplete="off" />
+        <button type="button" data-nav-clear data-l10n-aria-label="清空搜索" hidden>×</button>
       </div>
-      <div class="ho-word-nav-tabs" role="tablist" aria-label="导航方式">
-        <button type="button" role="tab" data-nav-tab="headings">标题</button>
-        <button type="button" role="tab" data-nav-tab="pages">页面</button>
-        <button type="button" role="tab" data-nav-tab="results">结果</button>
+      <div class="ho-word-nav-tabs" role="tablist" data-l10n-aria-label="导航方式">
+        <button type="button" role="tab" data-nav-tab="headings" data-l10n="标题"></button>
+        <button type="button" role="tab" data-nav-tab="pages" data-l10n="页面"></button>
+        <button type="button" role="tab" data-nav-tab="results" data-l10n="结果"></button>
       </div>
-      <div data-nav-panel="headings" class="ho-word-nav-outline" role="tabpanel" aria-label="标题"></div>
-      <div data-nav-panel="pages" class="ho-word-nav-pages" role="tabpanel" aria-label="页面" hidden>
+      <div data-nav-panel="headings" class="ho-word-nav-outline" role="tabpanel" data-l10n-aria-label="标题"></div>
+      <div data-nav-panel="pages" class="ho-word-nav-pages" role="tabpanel" data-l10n-aria-label="页面" hidden>
         <form class="ho-word-nav-page-form">
-          <label>跳到第 <input type="number" min="1" step="1" required aria-label="页码" /> 页</label>
-          <button type="submit">跳转</button>
+          <label><span data-l10n="跳到第"></span> <input type="number" min="1" step="1" required data-l10n-aria-label="页码" /> <span data-l10n="页"></span></label>
+          <button type="submit" data-l10n="跳转"></button>
         </form>
         <div class="ho-word-nav-page-scroll"><div class="ho-word-nav-page-rows"></div></div>
       </div>
-      <div data-nav-panel="results" class="ho-word-nav-results" role="tabpanel" aria-label="搜索结果" hidden>
+      <div data-nav-panel="results" class="ho-word-nav-results" role="tabpanel" data-l10n-aria-label="搜索结果" hidden>
         <div class="ho-word-nav-result-tools">
           <span role="status" aria-live="polite"></span>
-          <button type="button" data-nav-step="-1" aria-label="上一处结果">↑</button>
-          <button type="button" data-nav-step="1" aria-label="下一处结果">↓</button>
+          <button type="button" data-nav-step="-1" data-l10n-aria-label="上一处结果">↑</button>
+          <button type="button" data-nav-step="1" data-l10n-aria-label="下一处结果">↓</button>
         </div>
         <div class="ho-word-nav-result-list"></div>
       </div>
-      <div class="ho-word-nav-splitter" role="separator" aria-label="调整导航窗格宽度"
+      <div class="ho-word-nav-splitter" role="separator" data-l10n-aria-label="调整导航窗格宽度"
         aria-orientation="vertical" tabindex="0" aria-valuemin="188" aria-valuemax="460" aria-valuenow="264"></div>`;
     this.search = this.el.querySelector('input[type="search"]')!;
     this.outline = this.el.querySelector('[data-nav-panel="headings"]')!;
@@ -132,6 +133,19 @@ export class NavigationPane {
       this.splitter.addEventListener(type, () => { this.drag = undefined; });
     }
     this.setTab("headings");
+    localize(this.el);
+  }
+
+  refreshLocale(): void {
+    localize(this.el);
+    if (!this.isOpen()) return;
+    this.renderOutline();
+    this.renderResults();
+    for (const [page, { button }] of this.pageButtons) {
+      const label = t("第 {page} 页", { page });
+      button.setAttribute("aria-label", label);
+      button.querySelector("span")!.textContent = label;
+    }
   }
 
   isOpen(): boolean { return !this.el.hidden; }
@@ -269,12 +283,12 @@ export class NavigationPane {
     this.headingButtons.clear();
     this.outline.replaceChildren();
     if (!this.headings.length) {
-      this.outline.append(message("暂无标题。为段落应用标题样式或设置大纲级别后，这里会显示标题。"));
+      this.outline.append(message(t("暂无标题。为段落应用标题样式或设置大纲级别后，这里会显示标题。")));
       return;
     }
     const tree = document.createElement("div");
     tree.setAttribute("role", "tree");
-    tree.setAttribute("aria-label", "文档标题");
+    tree.setAttribute("aria-label", t("文档标题"));
     const rows = this.headings.filter((row) => {
       for (let parent = row.parent; parent; parent = parent.parent) {
         if (this.collapsed.has(parent.paragraph)) return false;
@@ -294,7 +308,7 @@ export class NavigationPane {
         toggle.type = "button";
         toggle.tabIndex = -1;
         toggle.dataset.navExpand = String(index);
-        toggle.setAttribute("aria-label", (closed ? "展开 " : "折叠 ") + row.text);
+        toggle.setAttribute("aria-label", (closed ? t("展开 ") : t("折叠 ")) + row.text);
         toggle.textContent = closed ? "▸" : "▾";
         item.append(toggle);
       }
@@ -362,11 +376,11 @@ export class NavigationPane {
         button.type = "button";
         button.dataset.navPage = String(page);
         button.style.top = (page - 1) * PAGE_ROW + "px";
-        button.setAttribute("aria-label", "第 " + page + " 页");
+        button.setAttribute("aria-label", t("第 {page} 页", { page }));
         const canvas = document.createElement("canvas");
         canvas.setAttribute("aria-hidden", "true");
         const label = document.createElement("span");
-        label.textContent = "第 " + page + " 页";
+        label.textContent = t("第 {page} 页", { page });
         button.append(canvas, label);
         const after = Math.min(...[...this.pageButtons.keys()].filter((index) => index > page));
         const successor = this.pageButtons.get(after)?.button;
@@ -421,10 +435,10 @@ export class NavigationPane {
   private renderResults(): void {
     const total = this.matches.length;
     this.resultStatus.textContent = this.resultIndex >= 0 ? (this.resultIndex + 1) + " / " + total :
-      this.search.value.trim() ? total + " 处匹配" : "输入文字以搜索";
+      this.search.value.trim() ? countLabel("{count} 处匹配", total) : t("输入文字以搜索");
     for (const button of this.results.querySelectorAll<HTMLButtonElement>("[data-nav-step]")) button.disabled = !total;
     this.resultList.replaceChildren();
-    if (!total && this.search.value.trim()) this.resultList.append(message("未找到匹配内容。"));
+    if (!total && this.search.value.trim()) this.resultList.append(message(t("未找到匹配内容。")));
     for (const [offset, match] of this.matches.slice(this.resultOffset, this.resultOffset + RESULT_COUNT).entries()) {
       const index = this.resultOffset + offset;
       const button = document.createElement("button");
@@ -451,7 +465,7 @@ export class NavigationPane {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.navMore = String(direction);
-        button.textContent = label;
+        button.textContent = t(label);
         button.disabled = direction === -1 ? this.resultOffset === 0 : this.resultOffset + RESULT_COUNT >= total;
         pages.append(button);
       }

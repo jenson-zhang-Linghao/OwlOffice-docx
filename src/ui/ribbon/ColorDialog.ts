@@ -1,3 +1,4 @@
+import { t } from "../locale";
 /** Word「颜色」对话框：标准色块，以及可拖动的自定义色面。 */
 
 type Rgb = { r: number; g: number; b: number };
@@ -36,11 +37,11 @@ export class ColorDialog {
     this.root.className = "ho-word-color-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card" role="dialog" aria-label="颜色">
-        <div class="ho-word-color-title">颜色</div>
+      <div class="ho-word-color-card" role="dialog" aria-label="${t("颜色")}">
+        <div class="ho-word-color-title">${t("颜色")}</div>
         <div class="ho-word-color-tabs">
-          <button type="button" data-color-tab="standard">标准</button>
-          <button type="button" data-color-tab="custom" class="is-on">自定义</button>
+          <button type="button" data-color-tab="standard">${t("标准")}</button>
+          <button type="button" data-color-tab="custom" class="is-on">${t("自定义")}</button>
         </div>
         <div class="ho-word-color-body" data-color-page="standard">
           <canvas class="ho-word-color-hex"></canvas>
@@ -49,25 +50,25 @@ export class ColorDialog {
           <div class="ho-word-sv" data-sv><span data-sv-cursor></span></div>
           <div class="ho-word-hue" data-hue><span data-hue-cursor></span></div>
           <div class="ho-word-color-fields">
-            <label class="ho-word-color-model">颜色模式
+            <label class="ho-word-color-model">${t("颜色模式")}
               <select data-color-model>
                 <option value="rgb">RGB</option>
                 <option value="hsl">HSL</option>
               </select>
             </label>
-            <label><span data-ch-label>红</span><input type="number" min="0" max="255" data-ch="0" /></label>
-            <label><span data-ch-label>绿</span><input type="number" min="0" max="255" data-ch="1" /></label>
-            <label><span data-ch-label>蓝</span><input type="number" min="0" max="255" data-ch="2" /></label>
+            <label><span data-ch-label>${t("红")}</span><input type="number" min="0" max="255" data-ch="0" /></label>
+            <label><span data-ch-label>${t("绿")}</span><input type="number" min="0" max="255" data-ch="1" /></label>
+            <label><span data-ch-label>${t("蓝")}</span><input type="number" min="0" max="255" data-ch="2" /></label>
           </div>
         </div>
         <div class="ho-word-color-foot">
           <div class="ho-word-color-preview">
-            <div><i data-new></i><span>新增</span></div>
-            <div><i data-current></i><span>当前</span></div>
+            <div><i data-new></i><span>${t("新增")}</span></div>
+            <div><i data-current></i><span>${t("当前")}</span></div>
           </div>
           <div class="ho-word-color-actions">
-            <button type="button" data-color-ok>确定</button>
-            <button type="button" data-color-cancel>取消</button>
+            <button type="button" data-color-ok>${t("确定")}</button>
+            <button type="button" data-color-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -145,6 +146,11 @@ export class ColorDialog {
     this.paint();
   }
 
+  dispose(): void {
+    this.close();
+    this.root.remove();
+  }
+
   private close(): void {
     this.root.hidden = true;
     this.onPick = null;
@@ -173,7 +179,7 @@ export class ColorDialog {
     const names = this.model === "rgb" ? ["红", "绿", "蓝"] : ["色调", "饱和", "亮度"];
     const values = this.channels();
     this.channelLabels.forEach((label, index) => {
-      label.textContent = names[index] ?? "";
+      label.textContent = t(names[index] ?? "");
     });
     this.channelInputs.forEach((input, index) => {
       if (document.activeElement !== input) {

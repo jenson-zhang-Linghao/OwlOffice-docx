@@ -1,3 +1,4 @@
+import { currentLocale, t } from "../locale";
 /**
  * 把已经画好的纸页送去打印。
  * 零尺寸的 iframe 在 Chrome 里会排出空白页；图片没解码完就 print() 也是空白页。
@@ -33,7 +34,7 @@ export function printImages(images: string[], widthPx: number, heightPx: number)
   ].join("");
   doc.open();
   doc.write(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>打印</title><style>${sheet}</style></head><body>${images
+    `<!DOCTYPE html><html lang="${currentLocale()}"><head><meta charset="utf-8"><title>${t("打印")}</title><style>${sheet}</style></head><body>${images
       .map((src) => `<img alt="" src="${src}">`)
       .join("")}</body></html>`,
   );

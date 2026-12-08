@@ -88,6 +88,11 @@
   color: #222;
 }
 
+.ho-word-qat [data-locale] {
+  width: auto;
+  max-width: 105px;
+}
+
 .ho-word-ribbon-page {
   display: flex;
   align-items: stretch;
@@ -2130,12 +2135,24 @@
   }
 }
 
+@media (900px < width < 1400px) {
+  :lang(en) .ho-word-ribbon-page[data-page="home"] {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+
 @media (max-width: 900px) {
   .ho-word-ribbon-title {
     height: auto;
     min-height: 28px;
     flex-wrap: wrap;
     padding-top: env(safe-area-inset-top);
+  }
+
+  .ho-word-qat {
+    flex-wrap: wrap;
+    min-width: 0;
   }
 
   .ho-word-caption {

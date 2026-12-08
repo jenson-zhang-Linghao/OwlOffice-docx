@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { AsianLayoutAction, AsianLayoutStateInfo } from "../../edit/AsianLayoutCommand";
 import {
   ASIAN_BRACKET_OPTIONS,
@@ -34,40 +35,40 @@ export class AsianLayoutDialog {
     this.root.className = "ho-word-color-dialog ho-word-asian-dialog";
     this.root.hidden = true;
     this.root.innerHTML = `
-      <div class="ho-word-color-card ho-word-asian-card" role="dialog" aria-label="中文版式">
-        <div class="ho-word-color-title" data-asian-title>中文版式</div>
+      <div class="ho-word-color-card ho-word-asian-card" role="dialog" aria-label="${t("中文版式")}">
+        <div class="ho-word-color-title" data-asian-title>${t("中文版式")}</div>
         <div class="ho-word-enclosed-section">
-          <div class="ho-word-bullet-title">版式类型</div>
+          <div class="ho-word-bullet-title">${t("版式类型")}</div>
           <div class="ho-word-asian-kinds" data-asian-kinds>
-            <button type="button" data-asian-kind="tatechuyoko">纵横混排</button>
-            <button type="button" data-asian-kind="combine">合并字符</button>
-            <button type="button" data-asian-kind="twoInOne">双行合一</button>
-            <button type="button" data-asian-kind="fitWidth">调整宽度</button>
+            <button type="button" data-asian-kind="tatechuyoko">${t("纵横混排")}</button>
+            <button type="button" data-asian-kind="combine">${t("合并字符")}</button>
+            <button type="button" data-asian-kind="twoInOne">${t("双行合一")}</button>
+            <button type="button" data-asian-kind="fitWidth">${t("调整宽度")}</button>
           </div>
         </div>
         <div class="ho-word-enclosed-fields">
-          <label>文字：<input type="text" maxlength="24" data-asian-text placeholder="输入文字" /></label>
-          <label data-asian-brackets-row>括号：
+          <label>${t("文字：")}<input type="text" maxlength="24" data-asian-text placeholder="${t("输入文字")}" /></label>
+          <label data-asian-brackets-row>${t("括号：")}
             <select data-asian-brackets>
               ${ASIAN_BRACKET_OPTIONS.map((opt) => `<option value="${opt.value}">${opt.label}</option>`).join("")}
             </select>
           </label>
-          <label data-asian-width-row>新文字宽度（字）：
+          <label data-asian-width-row>${t("新文字宽度（字）：")}
             <input type="number" min="1" max="20" step="0.5" value="3" data-asian-width />
           </label>
           <label class="ho-word-asian-check" data-asian-compress-row>
-            <input type="checkbox" checked data-asian-compress />适应行宽
+            <input type="checkbox" checked data-asian-compress />${t("适应行宽")}
           </label>
         </div>
         <div class="ho-word-bullet-preview">
-          <span class="ho-word-bullet-preview-label">预览</span>
+          <span class="ho-word-bullet-preview-label">${t("预览")}</span>
           <div class="ho-word-bullet-preview-box ho-word-asian-preview-box" data-asian-preview></div>
         </div>
         <div class="ho-word-color-foot">
-          <button type="button" data-asian-remove>删除版式</button>
+          <button type="button" data-asian-remove>${t("删除版式")}</button>
           <div class="ho-word-color-actions">
-            <button type="button" data-asian-ok>确定</button>
-            <button type="button" data-asian-cancel>取消</button>
+            <button type="button" data-asian-ok>${t("确定")}</button>
+            <button type="button" data-asian-cancel>${t("取消")}</button>
           </div>
         </div>
       </div>`;
@@ -141,7 +142,7 @@ export class AsianLayoutDialog {
     this.brackets = initial.spec.brackets ?? "round";
     this.fitChars = initial.spec.fitWidthPx ? Math.max(1, Math.round((initial.spec.fitWidthPx / 16) * 2) / 2) : 3;
     this.compress = initial.spec.compress !== false;
-    this.textInput.value = initial.text || (this.kind === "tatechuyoko" ? "12" : "中文版式");
+    this.textInput.value = initial.text || (this.kind === "tatechuyoko" ? "12" : t("中文版式"));
     this.bracketsSelect.value = this.brackets;
     this.widthInput.value = String(this.fitChars);
     this.compressCheck.checked = this.compress;
@@ -150,6 +151,11 @@ export class AsianLayoutDialog {
     this.root.hidden = false;
     this.textInput.focus();
     this.textInput.select();
+  }
+
+  dispose(): void {
+    this.close();
+    this.root.remove();
   }
 
   close(): void {
@@ -169,7 +175,7 @@ export class AsianLayoutDialog {
   }
 
   private syncPreview(): void {
-    const text = this.textInput.value.trim() || "示例";
+    const text = this.textInput.value.trim() || t("示例");
     if (this.kind === "fitWidth") {
       const chars = Array.from(text);
       const px = Math.max(24, Math.min(180, Math.round(this.fitChars * 16)));
@@ -196,7 +202,7 @@ export class AsianLayoutDialog {
       this.close();
       return;
     }
-    const text = this.textInput.value.trim() || "示例";
+    const text = this.textInput.value.trim() || t("示例");
     const spec: AsianLayoutSpec =
       this.kind === "twoInOne"
         ? { kind: "twoInOne", brackets: this.brackets }

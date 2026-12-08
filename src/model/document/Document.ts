@@ -11,6 +11,7 @@ import { Section } from "./Section";
 
 export interface DocProps {
   title?: string;
+  language?: string;
   creator?: string;
   created?: Date;
   modified?: Date;

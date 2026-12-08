@@ -11,6 +11,7 @@ import { StoryPainter } from "../../src/render/story/StoryPainter";
 import { PagePainter } from "../../src/render/page/PagePainter";
 import { CaretPos } from "../../src/selection/CaretPos";
 import { cmToPx, pxToTwip } from "../../src/shared/units";
+import { currentLocale, setLocale } from "../../src/ui/locale";
 import { Ribbon, type RibbonHost } from "../../src/ui/ribbon/Ribbon";
 import { StatusBar } from "../../src/ui/statusbar/StatusBar";
 import { Workspace } from "../../src/ui/workspace/Workspace";
@@ -242,6 +243,46 @@ describe("Workspace 视图与导航", () => {
 });
 
 describe("Workspace 引用", () => {
+  it("保留切换语言前的文档、光标与撤销记录，并以文档语言生成引用文字", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const previousLocale = currentLocale();
+    try {
+      setLocale("en");
+      workspace.newBlank("en");
+      const model = workspace.bodyDocument()!;
+      const input = host.querySelector(".ho-word-ime");
+      workspace.history.do(new InsertCommand(workspace, "研究方法 Research methods"));
+      const caret = workspace.selection.caret();
+
+      setLocale("zh-CN");
+      workspace.refreshLocale();
+      expect(workspace.bodyDocument()).toBe(model);
+      expect(host.querySelector(".ho-word-ime")).toBe(input);
+      expect(workspace.selection.caret()).toBe(caret);
+      expect(workspace.history.undo()).toBe(true);
+      expect(workspace.history.redo()).toBe(true);
+      expect(model.paragraphs.head?.data.getFullText()).toContain("研究方法 Research methods");
+
+      workspace.applyFormat({ type: "style", value: "heading1" });
+      expect(workspace.insertCaption("Figure", "结构示意")).toBe(true);
+      workspace.insertToc();
+      const saved = await new DocxReader().read(await workspace.exportDocx());
+      expect(saved.props.language).toBe("en");
+      const text = saved.paragraphs.toArray().map((paragraph) => paragraph.getFullText()).join("\n");
+      expect(text).toContain("Table of Contents");
+      expect(text).toContain("Figure 1 结构示意");
+      expect(text).toContain("研究方法 Research methods");
+    } finally {
+      setLocale(previousLocale);
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
   it("插入和更新书目、题注和页码引用，支持撤销及 DOCX 重新打开", async () => {
     const canvas = stubCanvas2d();
     const host = document.createElement("div");

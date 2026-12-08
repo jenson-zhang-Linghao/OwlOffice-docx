@@ -1,3 +1,6 @@
+import type { DocProps } from "../../../../model/document/Document";
+import { escapeXml } from "../../ooxml/XmlEscape";
+
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 export function contentTypesXml(): string {
@@ -10,10 +13,30 @@ export function contentTypesXml(): string {
 </Types>`;
 }
 
-export function rootRelsXml(): string {
+export const CORE_PROPS_OVERRIDE = '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>';
+
+export function corePropsXml(props: DocProps): string {
+  const dc = [
+    ["title", props.title],
+    ["creator", props.creator],
+    ["language", props.language],
+  ].filter((entry): entry is [string, string] => !!entry[1])
+    .map(([name, value]) => `<dc:${name}>${escapeXml(value)}</dc:${name}>`);
+  const dates = [props.created, props.modified].map((value, index) => {
+    if (!value || !Number.isFinite(value.getTime())) return "";
+    const name = index === 0 ? "created" : "modified";
+    return `<dcterms:${name} xsi:type="dcterms:W3CDTF">${value.toISOString()}</dcterms:${name}>`;
+  });
+  const body = [...dc, ...dates].join("");
+  return body ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${body}</cp:coreProperties>` : "";
+}
+
+export function rootRelsXml(hasCoreProps = false): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  ${hasCoreProps ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' : ""}
 </Relationships>`;
 }
 

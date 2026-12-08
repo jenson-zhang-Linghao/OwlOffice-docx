@@ -1,3 +1,4 @@
+import { t } from "../locale";
 import type { PictureWrap } from "../../edit/PictureTransform";
 import { RibbonIcons } from "../ribbon/RibbonIcons";
 import { MenuIcons } from "./ContextMenuIcons";
@@ -34,12 +35,12 @@ function item(action: ContextMenuAction, label: string, enabled: boolean, extra:
 
 function clipboard(canEdit: boolean, includeDelete: boolean): ContextMenuEntry[] {
   const entries: ContextMenuEntry[] = [
-    item("cut", "剪切", canEdit, { icon: RibbonIcons.cut, shortcut: "Ctrl+X" }),
-    item("copy", "复制", canEdit, { icon: RibbonIcons.copy, shortcut: "Ctrl+C" }),
-    item("paste", "粘贴", true, { icon: RibbonIcons.paste, shortcut: "Ctrl+V" }),
+    item("cut", t("剪切"), canEdit, { icon: RibbonIcons.cut, shortcut: "Ctrl+X" }),
+    item("copy", t("复制"), canEdit, { icon: RibbonIcons.copy, shortcut: "Ctrl+C" }),
+    item("paste", t("粘贴"), true, { icon: RibbonIcons.paste, shortcut: "Ctrl+V" }),
   ];
   if (includeDelete) {
-    entries.push(item("delete", "删除", canEdit, { icon: MenuIcons.trash, shortcut: "Del" }));
+    entries.push(item("delete", t("删除"), canEdit, { icon: MenuIcons.trash, shortcut: "Del" }));
   }
   return entries;
 }
@@ -63,7 +64,7 @@ export class ContextMenuBuilder {
     if (kind === "picture") {
       return [
         ...clipboard(options.canEdit, false),
-        item("delete", "删除", true, { icon: MenuIcons.trash, shortcut: "Del" }),
+        item("delete", t("删除"), true, { icon: MenuIcons.trash, shortcut: "Del" }),
         { kind: "separator" },
         this.wrapMenu(options.pictureWrap ?? null),
       ];
@@ -94,30 +95,30 @@ export class ContextMenuBuilder {
       this.paragraphMenu(state),
       this.listMenu(state),
       { kind: "separator" },
-      item("link", "超链接", true, { icon: RibbonIcons.link }),
-      item("clearLink", "取消超链接", state.hasLink, { icon: RibbonIcons.link }),
+      item("link", t("超链接"), true, { icon: RibbonIcons.link }),
+      item("clearLink", t("取消超链接"), state.hasLink, { icon: RibbonIcons.link }),
       { kind: "separator" },
-      item("find", "查找", true, { icon: RibbonIcons.find, shortcut: "Ctrl+F" }),
-      item("replace", "替换", true, { icon: RibbonIcons.replace, shortcut: "Ctrl+H" }),
-      item("comment", "新建批注", true, { icon: RibbonIcons.comment }),
+      item("find", t("查找"), true, { icon: RibbonIcons.find, shortcut: "Ctrl+F" }),
+      item("replace", t("替换"), true, { icon: RibbonIcons.replace, shortcut: "Ctrl+H" }),
+      item("comment", t("新建批注"), true, { icon: RibbonIcons.comment }),
     ];
   }
 
   private fontMenu(state: TextMenuState): ContextMenuEntry {
     return {
       kind: "submenu",
-      label: "字体",
+      label: t("字体"),
       enabled: true,
       icon: MenuIcons.font,
       children: [
-        item("bold", "加粗", true, { glyph: "B", glyphClass: "is-bold", shortcut: "Ctrl+B", checked: state.bold }),
-        item("italic", "倾斜", true, { glyph: "I", glyphClass: "is-italic", shortcut: "Ctrl+I", checked: state.italic }),
-        item("underline", "下划线", true, { glyph: "U", glyphClass: "is-underline", shortcut: "Ctrl+U", checked: state.underline }),
-        item("strike", "删除线", true, { glyph: "S", glyphClass: "is-strike", checked: state.strike }),
-        item("superscript", "上标", true, { glyph: "x²", checked: state.superscript }),
-        item("subscript", "下标", true, { glyph: "x₂", checked: state.subscript }),
+        item("bold", t("加粗"), true, { glyph: "B", glyphClass: "is-bold", shortcut: "Ctrl+B", checked: state.bold }),
+        item("italic", t("倾斜"), true, { glyph: "I", glyphClass: "is-italic", shortcut: "Ctrl+I", checked: state.italic }),
+        item("underline", t("下划线"), true, { glyph: "U", glyphClass: "is-underline", shortcut: "Ctrl+U", checked: state.underline }),
+        item("strike", t("删除线"), true, { glyph: "S", glyphClass: "is-strike", checked: state.strike }),
+        item("superscript", t("上标"), true, { glyph: "x²", checked: state.superscript }),
+        item("subscript", t("下标"), true, { glyph: "x₂", checked: state.subscript }),
         { kind: "separator" },
-        item("clearFormat", "清除格式", true, { glyph: "Aa" }),
+        item("clearFormat", t("清除格式"), true, { glyph: "Aa" }),
       ],
     };
   }
@@ -125,27 +126,27 @@ export class ContextMenuBuilder {
   private paragraphMenu(state: TextMenuState): ContextMenuEntry {
     return {
       kind: "submenu",
-      label: "段落",
+      label: t("段落"),
       enabled: true,
       icon: RibbonIcons.alignLeft,
       children: [
-        item("alignLeft", "左对齐", true, { icon: RibbonIcons.alignLeft, checked: alignOn(state.align, "left") }),
-        item("alignCenter", "居中", true, { icon: RibbonIcons.alignCenter, checked: alignOn(state.align, "center") }),
-        item("alignRight", "右对齐", true, { icon: RibbonIcons.alignRight, checked: alignOn(state.align, "right") }),
-        item("alignBoth", "两端对齐", true, { icon: RibbonIcons.alignBoth, checked: alignOn(state.align, "both") }),
+        item("alignLeft", t("左对齐"), true, { icon: RibbonIcons.alignLeft, checked: alignOn(state.align, "left") }),
+        item("alignCenter", t("居中"), true, { icon: RibbonIcons.alignCenter, checked: alignOn(state.align, "center") }),
+        item("alignRight", t("右对齐"), true, { icon: RibbonIcons.alignRight, checked: alignOn(state.align, "right") }),
+        item("alignBoth", t("两端对齐"), true, { icon: RibbonIcons.alignBoth, checked: alignOn(state.align, "both") }),
         { kind: "separator" },
-        item("indentMore", "增加缩进", true, { icon: RibbonIcons.indentMore }),
-        item("indentLess", "减少缩进", state.canIndentLess, { icon: RibbonIcons.indentLess }),
+        item("indentMore", t("增加缩进"), true, { icon: RibbonIcons.indentMore }),
+        item("indentLess", t("减少缩进"), state.canIndentLess, { icon: RibbonIcons.indentLess }),
         { kind: "separator" },
-        item("spacing1", "单倍行距", true, { checked: state.lineSpacing === "1" }),
-        item("spacing115", "1.15 倍行距", true, { checked: state.lineSpacing === "1.15" }),
-        item("spacing15", "1.5 倍行距", true, { checked: state.lineSpacing === "1.5" }),
-        item("spacing2", "2 倍行距", true, { checked: state.lineSpacing === "2" }),
+        item("spacing1", t("单倍行距"), true, { checked: state.lineSpacing === "1" }),
+        item("spacing115", t("1.15 倍行距"), true, { checked: state.lineSpacing === "1.15" }),
+        item("spacing15", t("1.5 倍行距"), true, { checked: state.lineSpacing === "1.5" }),
+        item("spacing2", t("2 倍行距"), true, { checked: state.lineSpacing === "2" }),
         { kind: "separator" },
-        item("styleNormal", "正文", true, { checked: state.style === "normal" }),
-        item("styleHeading1", "标题 1", true, { checked: state.style === "heading1" }),
-        item("styleHeading2", "标题 2", true, { checked: state.style === "heading2" }),
-        item("styleHeading3", "标题 3", true, { checked: state.style === "heading3" }),
+        item("styleNormal", t("正文"), true, { checked: state.style === "normal" }),
+        item("styleHeading1", t("标题 1"), true, { checked: state.style === "heading1" }),
+        item("styleHeading2", t("标题 2"), true, { checked: state.style === "heading2" }),
+        item("styleHeading3", t("标题 3"), true, { checked: state.style === "heading3" }),
       ],
     };
   }
@@ -153,16 +154,16 @@ export class ContextMenuBuilder {
   private listMenu(state: TextMenuState): ContextMenuEntry {
     return {
       kind: "submenu",
-      label: "编号",
+      label: t("编号"),
       enabled: true,
       icon: RibbonIcons.list,
       children: [
-        item("bulletToggle", "项目符号", true, { icon: RibbonIcons.bullet }),
-        item("numberingToggle", "编号列表", true, { icon: RibbonIcons.numbering }),
-        item("outlineApply", "套用大纲", true),
-        item("outlinePromote", "提升一级", state.hasList),
-        item("outlineDemote", "降低一级", state.hasList),
-        item("outlineClear", "取消编号", state.hasList),
+        item("bulletToggle", t("项目符号"), true, { icon: RibbonIcons.bullet }),
+        item("numberingToggle", t("编号列表"), true, { icon: RibbonIcons.numbering }),
+        item("outlineApply", t("套用大纲"), true),
+        item("outlinePromote", t("提升一级"), state.hasList),
+        item("outlineDemote", t("降低一级"), state.hasList),
+        item("outlineClear", t("取消编号"), state.hasList),
       ],
     };
   }
@@ -172,40 +173,40 @@ export class ContextMenuBuilder {
     return [
       {
         kind: "submenu",
-        label: "插入",
+        label: t("插入"),
         enabled: true,
         icon: RibbonIcons.table,
         children: [
-          item("insertRowAbove", "在上方插入行", true, { icon: MenuIcons.row }),
-          item("insertRowBelow", "在下方插入行", true, { icon: MenuIcons.row }),
-          item("insertColLeft", "在左侧插入列", true, { icon: MenuIcons.col }),
-          item("insertColRight", "在右侧插入列", true, { icon: MenuIcons.col }),
+          item("insertRowAbove", t("在上方插入行"), true, { icon: MenuIcons.row }),
+          item("insertRowBelow", t("在下方插入行"), true, { icon: MenuIcons.row }),
+          item("insertColLeft", t("在左侧插入列"), true, { icon: MenuIcons.col }),
+          item("insertColRight", t("在右侧插入列"), true, { icon: MenuIcons.col }),
         ],
       },
       {
         kind: "submenu",
-        label: "删除",
+        label: t("删除"),
         enabled: true,
         icon: MenuIcons.trash,
         children: [
-          item("deleteRow", "删除行", state.canDeleteRow, { icon: MenuIcons.row }),
-          item("deleteCol", "删除列", state.canDeleteCol, { icon: MenuIcons.col }),
-          item("deleteTable", "删除表格", true, { icon: MenuIcons.trash }),
+          item("deleteRow", t("删除行"), state.canDeleteRow, { icon: MenuIcons.row }),
+          item("deleteCol", t("删除列"), state.canDeleteCol, { icon: MenuIcons.col }),
+          item("deleteTable", t("删除表格"), true, { icon: MenuIcons.trash }),
         ],
       },
       { kind: "separator" },
-      item("mergeCells", "合并单元格", state.canMerge, { icon: MenuIcons.merge }),
-      item("splitCell", "拆分单元格", state.canSplit, { icon: MenuIcons.split }),
+      item("mergeCells", t("合并单元格"), state.canMerge, { icon: MenuIcons.merge }),
+      item("splitCell", t("拆分单元格"), state.canSplit, { icon: MenuIcons.split }),
     ];
   }
 
   private wrapMenu(current: PictureWrap | null): ContextMenuEntry {
     return {
       kind: "submenu",
-      label: "环绕文字",
+      label: t("环绕文字"),
       enabled: true,
       icon: RibbonIcons.wrap,
-      children: WRAPS.map((entry) => item(`wrap:${entry.wrap}`, entry.label, true, { checked: entry.wrap === current })),
+      children: WRAPS.map((entry) => item(`wrap:${entry.wrap}`, t(entry.label), true, { checked: entry.wrap === current })),
     };
   }
 }

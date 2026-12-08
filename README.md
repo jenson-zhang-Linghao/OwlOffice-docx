@@ -1,10 +1,12 @@
 # hump Word
 
+[English](README.en.md)
+
 hump Word 是一款在浏览器中运行的 Word 文档查看与编辑器。它按纸张页面呈现正文、表格、图片和页眉页脚，支持打开 `.docx` 和未加密的 Word 97–2003 `.doc`，编辑后保存为 `.docx`。
 
-hump Word is an open-source, browser-based DOCX editor and legacy DOC viewer. It opens Word documents locally, supports paginated editing, and saves to DOCX.
+在顶部可切换 **简体中文** 或 **English**。编辑器会记住选择，链接可通过 `?lang=zh-CN` 或 `?lang=en` 指定界面语言。
 
-[在线使用](https://jenson-zhang-linghao.github.io/hump-office-docx/) · [产品介绍](https://jenson-zhang-linghao.github.io/hump-office-docx/about/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
+[在线使用](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN) · [产品介绍](https://jenson-zhang-linghao.github.io/hump-office-docx/about/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
 
 ## 在线演示
 
@@ -12,10 +14,10 @@ hump Word is an open-source, browser-based DOCX editor and legacy DOC viewer. It
 
 | 示例 | 可以体验 |
 | --- | --- |
-| [目录与大纲](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=toc) | 点击目录项跳到对应标题，也可从 **视图 → 大纲** 打开导航窗格。 |
-| [表格版式](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=table) | 对照单元格的对齐、边距与行高，选中单元格后可使用表格布局工具。 |
-| [批注与修订](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=review) | 查看页边批注和正文修订标记，用 **审阅** 工具在标记之间跳转。 |
-| [页眉、页脚与分节](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=header) | 查看首页、奇偶页和分节页码，双击页眉或页脚进入编辑。 |
+| [目录与大纲](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=toc) | 点击目录项跳到对应标题，也可从 **视图 → 大纲** 打开导航窗格。 |
+| [表格版式](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=table) | 对照单元格的对齐、边距与行高，选中单元格后可使用表格布局工具。 |
+| [批注与修订](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=review) | 查看页边批注和正文修订标记，用 **审阅** 工具在标记之间跳转。 |
+| [页眉、页脚与分节](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=header) | 查看首页、奇偶页和分节页码，双击页眉或页脚进入编辑。 |
 
 ## 产品功能
 
