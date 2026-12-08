@@ -122,6 +122,10 @@
   min-width: 60px;
 }
 
+:lang(en) :is(.ho-word-review-page, .ho-word-reference-page, .ho-word-view-page) .ho-word-big {
+  width: auto;
+}
+
 .ho-word-reference-page .ho-word-stack {
   display: grid;
   justify-items: start;

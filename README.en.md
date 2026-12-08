@@ -36,13 +36,13 @@ Fidelity varies with the features used in the source document. Installed fonts c
 
 ![English toolbar with the Navigation Pane and a paginated table of contents](docs/screenshots/editor-en.png)
 
-### Table layout and review tools
+### Table layout
 
-The screenshots below show the Simplified Chinese interface.
+![Table layout tools and sample cells with different vertical alignments and margins](docs/screenshots/table-layout-en.png)
 
-![Table layout tools and sample cells with different vertical alignments and margins](docs/screenshots/table-layout.png)
+### Comments and tracked changes
 
-![Review tools with tracked changes and a comment in the page margin](docs/screenshots/review.png)
+![Review tools with tracked changes and a comment in the page margin](docs/screenshots/review-en.png)
 
 ## How it works
 
