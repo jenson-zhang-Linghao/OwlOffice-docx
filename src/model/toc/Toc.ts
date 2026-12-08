@@ -20,6 +20,7 @@ export interface TocMark {
   pageText?: string;
   pageStyle?: RunStyle;
   omitPage?: boolean;
+  preserveCachedPage?: boolean;
 }
 
 /** 读入时从域指令和超链接上摘下来的信息，绑定后再用。 */
@@ -53,6 +54,10 @@ export function tocStyleLevel(styleId?: string, name?: string): number | undefin
 export function isTocStart(paragraph: Paragraph): boolean {
   const toc = paragraph.toc;
   return toc?.role === "start" || toc?.startsField === true;
+}
+
+export function tocPageLabel(toc: TocMark): string {
+  return toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
 }
 
 export function tocPageTab(paragraph: Paragraph): TabStop | undefined {
@@ -143,7 +148,7 @@ export function assignTocPages(document: Document, pageHeight: number, lines?: L
   const entries: TocMark[] = [];
   document.paragraphs.each((node) => {
     const toc = node.data.toc;
-    if (toc?.role === "entry" && !toc.omitPage) entries.push(toc);
+    if (toc?.role === "entry" && !toc.omitPage && !toc.preserveCachedPage) entries.push(toc);
   });
   if (!entries.length) return;
 
@@ -172,6 +177,15 @@ export function bindDocumentToc(document: Document): void {
   });
 
   let active: number | null = null;
+  let entries: TocMark[] = [];
+  const complete = () => {
+    // Updating a partially linked TOC would mix the document's saved pages with this layout's pages.
+    if (entries.some((entry) => !entry.omitPage && !entry.targetId)) {
+      for (const entry of entries) entry.preserveCachedPage = true;
+    }
+    entries = [];
+    active = null;
+  };
   document.paragraphs.each((node) => {
     const paragraph = node.data;
     const hint = paragraph.tocHint;
@@ -180,6 +194,7 @@ export function bindDocumentToc(document: Document): void {
     const level = tocStyleLevel(paragraph.attrs.styleId, styleName);
     const isEntry = !!level || !!hint?.anchor || paragraph.blocks.some((block) => block.field === "PAGEREF");
     if (maxLevel != null) {
+      complete();
       active = maxLevel;
       if (!isEntry) {
         paragraph.toc = mark("start", maxLevel, 0, 0, "");
@@ -191,11 +206,11 @@ export function bindDocumentToc(document: Document): void {
     }
     if (isTocEnd(paragraph, hint)) {
       paragraph.toc = mark("end", active, 0, 0, "");
-      active = null;
+      complete();
       return;
     }
     if (!isEntry) {
-      active = null;
+      complete();
       return;
     }
     const result = splitEntry(paragraph);
@@ -208,7 +223,9 @@ export function bindDocumentToc(document: Document): void {
       pageStyle: result.pageStyle,
       omitPage: !result.hasPage,
     };
+    entries.push(paragraph.toc);
   });
+  complete();
 }
 
 function rebuildAround(document: Document, start: Paragraph): void {

@@ -91,8 +91,7 @@
 .ho-word-ribbon-page {
   display: flex;
   align-items: stretch;
-  min-height: 88px;
-  padding: 4px 8px 2px;
+  padding: 4px 8px;
   overflow: visible;
 }
 
@@ -278,14 +277,6 @@
   flex-direction: column;
   padding: 0 8px;
   border-right: 1px solid #d4d4d4;
-}
-
-.ho-word-group > span {
-  margin-top: auto;
-  padding: 2px 0;
-  font-size: 10px;
-  color: #666;
-  text-align: center;
 }
 
 .ho-word-group-body {
@@ -1176,6 +1167,28 @@
 
 .ho-word-drop.is-open .ho-word-outline-menu {
   display: block;
+}
+
+.ho-word-demo-menu {
+  left: auto;
+  right: 0;
+  width: min(196px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(360px, calc(100dvh - 44px));
+  padding-inline: 4px;
+}
+
+.ho-word-demo-menu > a {
+  display: block;
+  padding: 6px 8px;
+  color: #222;
+  font-size: 12px;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.ho-word-demo-menu > a:is(:hover, :focus-visible) {
+  background: #e7f1fb;
 }
 
 .ho-word-outline-menu > button {
@@ -2703,4 +2716,67 @@
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+}
+
+.ho-word-band-page {
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ho-word-band-page .ho-word-group {
+  flex: 0 0 auto;
+}
+
+.ho-word-band-group,
+.ho-word-band-distances {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  align-content: center;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.ho-word-band-distances {
+  grid-template-columns: max-content;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+
+.ho-word-band-page :is(button, select, input) {
+  min-height: 26px;
+  font-size: 13px;
+}
+
+.ho-word-band-distances input {
+  width: 62px;
+  padding-inline: 4px;
+}
+
+.ho-word-band-close {
+  display: grid;
+  align-items: center;
+  flex: 0 0 auto;
+  padding-inline: 10px;
+}
+
+.ho-word-band-page button {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  padding: 1px 7px;
+  color: #203748;
+}
+
+.ho-word-band-page button:is(:hover, .is-on):not(:disabled) {
+  background: #d8ebfa;
+  border-color: #abcce7;
+}
+
+.ho-word-band-page button:disabled {
+  color: #7e8993;
+}
+
+.ho-word-band-close button {
+  border-color: #b7c6d3;
 }

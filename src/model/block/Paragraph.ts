@@ -17,6 +17,8 @@ export class Paragraph {
   table?: Table;
   hasAnchor = false;
   inheritedRunStyle?: RunStyle;
+  paragraphMarkStyle?: RunStyle;
+  documentIndentFontSizePx?: number;
   changed = true;
   bookmarks: string[] = [];
   coverTemplate?: CoverTemplateId;

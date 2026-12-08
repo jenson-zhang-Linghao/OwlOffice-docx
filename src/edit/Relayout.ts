@@ -9,6 +9,7 @@ import { FallbackMeasurer } from "../layout/measure/FallbackMeasurer";
 import { CanvasMeasurer } from "../layout/measure/CanvasMeasurer";
 import type { ITextMeasurer } from "../layout/measure/ITextMeasurer";
 import { StoryLayout } from "../layout/StoryLayout";
+import { sectionGridPitch } from "../layout/line/FontGrid";
 import { Draw } from "../render/canvas/Draw";
 import type { StoryRef } from "../selection/StoryRef";
 import type { EditImpact } from "./EditImpact";
@@ -150,12 +151,13 @@ export class Relayout {
 
   constraints(story: StoryRef) {
     const measurer = this.measurer();
-    const { characterSpacingControl, defaultTabStopTwip, decimalSymbol } = this.host.pageSetup;
+    const { balanceSpaceWidth, characterSpacingControl, defaultTabStopTwip, decimalSymbol } = this.host.pageSetup;
     if (story.slot === "textbox") {
       const drawing = story.block.drawing;
       return {
         contentWidth: drawing ? textBoxGeometry(drawing).width : 80,
         contentHeight: Number.POSITIVE_INFINITY,
+        balanceSpaceWidth,
         characterSpacingControl,
         defaultTabStopTwip,
         decimalSymbol,
@@ -167,11 +169,19 @@ export class Relayout {
       const width = this.cellWidth(story.cell);
       const host = this.findCellHost(story.cell);
       const margin = cellInsets(host?.table, story.cell);
+      let owner = host;
+      while (owner?.parent.slot === "cell") {
+        owner = this.findCellHost(owner.parent.cell);
+      }
+      const body = owner?.parent.slot === "body" ? this.host.documentOf(owner.parent) : null;
+      const section = body?.sections[owner?.paragraph.sectionIndex ?? 0];
+      const pitch = section ? sectionGridPitch(section) : this.host.pageSetup.linePitchPx;
       return {
         contentWidth: Math.max(20, width - margin.left - margin.right),
         contentHeight: Number.POSITIVE_INFINITY,
-        linePitchPx: this.host.pageSetup.adjustLineHeightInTable ? this.host.pageSetup.linePitchPx : undefined,
+        linePitchPx: this.host.pageSetup.adjustLineHeightInTable ? pitch : undefined,
         adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
+        balanceSpaceWidth,
         characterSpacingControl,
         defaultTabStopTwip,
         decimalSymbol,
@@ -190,6 +200,7 @@ export class Relayout {
       pageWidth: this.host.pageSetup.width,
       linePitchPx: this.host.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.host.pageSetup.adjustLineHeightInTable,
+      balanceSpaceWidth,
       characterSpacingControl,
       defaultTabStopTwip,
       decimalSymbol,

@@ -15,14 +15,14 @@ import { enclosedInnerFontCss, enclosedInnerFontSize } from "../../layout/measur
 import { characterScaleOf, fillColorOf, fontCss, glyphSizeOf } from "../../layout/measure/FontSpec";
 import { paintShape } from "../graphic/ShapePainter";
 import type { MathView } from "../../model/math/MathExpr";
-import type { ParagraphBorder, ParagraphShading } from "../../model/style/ParagraphAttrs";
+import type { ParagraphAttrs, ParagraphBorder, ParagraphShading } from "../../model/style/ParagraphAttrs";
 import { ptToPx } from "../../shared/units";
 import { imageCache, type ImageCache } from "../image/ImageCache";
 import { pictureFilter, pictureVisibleFractions } from "../../model/graphic/PictureAppearance";
 import type { Table } from "../../model/table/Table";
 import { TableBorderPainter } from "../table/TableBorderPainter";
 import { cellVisibleRect, TableGeometry, type TableCellBox } from "../table/TableGeometry";
-import { tocPageRight, tocPageTab } from "../../model/toc/Toc";
+import { tocPageLabel, tocPageRight, tocPageTab } from "../../model/toc/Toc";
 
 /** 画正文行、行内图和表格切片。 */
 
@@ -647,12 +647,13 @@ export class StoryPainter {
     }
     const contentTop = top + line.beforeHeight;
     const contentBottom = top + line.height - line.afterHeight;
-    if (line.isFirst) {
+    if (line.isFirst && !sameBorderGroup(attrs, line.paragraph?.getPreParagraph()?.attrs)) {
       this.strokeBorder(draw, attrs.borderTop, x, contentTop, x + width, contentTop, -1);
     }
     if (line.isLast) {
-      this.strokeBorder(draw, attrs.borderBottom, x, contentBottom, x + width, contentBottom, 1);
-      this.strokeBorder(draw, attrs.borderBetween, x, contentBottom, x + width, contentBottom, 1);
+      const border = sameBorderGroup(attrs, line.paragraph?.getNextParagraph()?.attrs)
+        ? attrs.borderBetween : attrs.borderBottom;
+      this.strokeBorder(draw, border, x, contentBottom, x + width, contentBottom, 1);
     }
     this.strokeBorder(draw, attrs.borderLeft, x, contentTop, x, contentBottom, -1);
     this.strokeBorder(draw, attrs.borderRight, x + width, contentTop, x + width, contentBottom, 1);
@@ -691,7 +692,7 @@ export class StoryPainter {
     if (!paragraph || !toc || toc.omitPage || line.contentWidth <= 0) {
       return;
     }
-    const page = toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
+    const page = tocPageLabel(toc);
     const word = line.startNode?.data;
     const style = toc.pageStyle ?? word?.getStyle();
     draw.setFont(fontCss(style, 0x30));
@@ -873,3 +874,16 @@ function formatLabel(url: string | undefined): string {
   return subtype.replace(/^x-/, "").toUpperCase();
 }
 
+
+
+function sameBorderGroup(left: ParagraphAttrs, right: ParagraphAttrs | undefined): boolean {
+  if (!right || left.leftTwip !== right.leftTwip || left.rightTwip !== right.rightTwip
+      || left.leftChars !== right.leftChars || left.rightChars !== right.rightChars) {
+    return false;
+  }
+  return (["borderTop", "borderBottom", "borderLeft", "borderRight", "borderBetween"] as const).every((key) => {
+    const a = left[key];
+    const b = right[key];
+    return a === b || (!!a && !!b && a.val === b.val && a.sz === b.sz && a.color === b.color && a.space === b.space);
+  });
+}

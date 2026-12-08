@@ -118,7 +118,7 @@ export function readTableAction(button: HTMLButtonElement): TableLayoutAction | 
 }
 
 function group(label: string, body: string): string {
-  return `<section class="ho-word-group ho-table-group"><div class="ho-word-group-body">${body}</div><span>${label}</span></section>`;
+  return `<section class="ho-word-group ho-table-group" role="group" aria-label="${label}"><div class="ho-word-group-body">${body}</div></section>`;
 }
 
 function button(label: string, action: string, icon: string, extra = ""): string {

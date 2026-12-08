@@ -101,8 +101,8 @@ export function readPictureFormatAction(button: HTMLButtonElement): PictureAppea
 }
 
 function group(label: string, content: string): string {
-  return `<section class="ho-word-group ho-picture-group" data-picture-image-tool hidden>
-    <div class="ho-word-group-body">${content}</div><span>${label}</span>
+  return `<section class="ho-word-group ho-picture-group" role="group" aria-label="${label}" data-picture-image-tool hidden>
+    <div class="ho-word-group-body">${content}</div>
   </section>`;
 }
 

@@ -1,7 +1,7 @@
 import { Block } from "../model/block/Block";
 import { Paragraph } from "../model/block/Paragraph";
 import type { Document } from "../model/document/Document";
-import { isReferenceField } from "../model/document/PageLabel";
+import { isPageNumberField, isReferenceField } from "../model/document/PageLabel";
 import type { Drawing } from "../model/inline/Drawing";
 import type { AsianLayoutSpec } from "../model/inline/AsianLayout";
 import type { EnclosedSpec } from "../model/inline/EnclosedChar";
@@ -532,6 +532,8 @@ export class Mutator {
     created.changed = true;
     created.attrs = { ...paragraph.attrs };
     created.coverTemplate = paragraph.coverTemplate;
+    created.paragraphMarkStyle = paragraph.paragraphMarkStyle;
+    created.documentIndentFontSizePx = paragraph.documentIndentFontSizePx;
     created.inheritedRunStyle = paragraph.inheritedRunStyle
       ? { ...paragraph.inheritedRunStyle }
       : undefined;
@@ -1197,7 +1199,7 @@ function isAtomicBlock(block: Block): boolean {
     block.enclosed != null ||
     block.asianLayout != null ||
     block.field === "FORMULA" ||
-    isReferenceField(block.field) ||
+    (isReferenceField(block.field) || isPageNumberField(block.field)) ||
     block.commentRef != null || block.footnoteId != null || block.endnoteId != null
   );
 }

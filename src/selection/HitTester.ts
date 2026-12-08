@@ -9,7 +9,7 @@ import type { Drawing } from "../model/inline/Drawing";
 import { textBoxContentGeometry, textBoxLocal, textBoxPoint } from "../model/graphic/TextBoxGeometry";
 import { unrotatePoint } from "../model/graphic/DrawingTransform";
 import type { Word } from "../model/inline/Word";
-import type { StoryEditor } from "../editor/StoryEditor";
+import { bandAnchorTop, type StoryEditor } from "../editor/StoryEditor";
 import type { PageOrigin } from "../editor/StoryEditor";
 import type { PageSetup } from "../render/page/PageSetup";
 import { cellVisibleRect, clipCellBox, TableGeometry, type TableCellBox } from "../render/table/TableGeometry";
@@ -28,11 +28,13 @@ export interface HitContext {
   footers?: Partial<Record<HeaderFooterType, StoryEditor>>;
   bandType?: (slot: "header" | "footer", pageIndex: number) => HeaderFooterType;
   bandAt?: (slot: "header" | "footer", pageIndex: number) => BandHit;
+  bandEdit?: { slot: "header" | "footer"; page: number };
 }
 
 export interface BandHit {
   type: HeaderFooterType;
   sectionIndex: number;
+  top?: number;
   editor?: StoryEditor;
 }
 
@@ -71,6 +73,26 @@ export class HitTester {
   private readonly tables = new TableGeometry();
 
   hit(worldX: number, worldY: number, ctx: HitContext): CaretPos | null {
+    if (ctx.bandEdit) {
+      const band = this.activeBand(ctx);
+      if (!band) return null;
+      const page = this.pageAt(worldX, worldY, ctx);
+      if (page?.index !== ctx.bandEdit.page) return null;
+      const { editor, story, left, top } = band;
+      const textBox = this.hitTextBoxes(worldX, worldY, ctx);
+      if (textBox) return textBox;
+      const cell = this.hitTableLines(editor.lines, ctx, false, left, top, worldX, worldY);
+      if (cell) return cell;
+      const localY = worldY - page.origin.y;
+      const inMargin = story.slot === "header" ? localY < ctx.pageSetup.contentTop() : localY >= ctx.pageSetup.contentBottom();
+      const x = worldX - left;
+      const y = worldY - top;
+      const text = this.hitLines(editor.lines.filter((line) => line.type !== "table"), x, y, story);
+      if (text) return text;
+      if (!inMargin) return null;
+      const line = editor.lines.find((line) => line.type !== "table");
+      return line ? this.hitWords(line, x, story) : null;
+    }
     const handle = this.tableHandleAt(worldX, worldY, ctx);
     if (handle?.node) {
       return new CaretPos(handle.story, handle.node, false);
@@ -95,6 +117,11 @@ export class HitTester {
       seen.add(editor);
       this.collectPictures(editor, story, ctx, found, includeHidden);
     };
+    if (ctx.bandEdit) {
+      const band = this.activeBand(ctx);
+      if (band) add(band.editor, band.story);
+      return found;
+    }
     if (ctx.body) {
       add(ctx.body, { slot: "body" });
     }
@@ -195,7 +222,7 @@ export class HitTester {
       for (let i = 0; i < ctx.origins.length; i += 1) {
         const at = ctx.bandAt?.(slot, i);
         const type = at?.type ?? ctx.bandType?.(slot, i) ?? "default";
-        const editor = at?.editor ?? this.bandEditor(ctx, slot, type);
+        const editor = at ? at.editor : this.bandEditor(ctx, slot, type);
         const origin = ctx.origins[i];
         if (!editor || !origin) {
           continue;
@@ -206,7 +233,7 @@ export class HitTester {
           story,
           false,
           origin.x + ctx.pageSetup.contentLeft(),
-          origin.y + ctx.pageSetup.bandTop(slot),
+          origin.y + (at?.top ?? ctx.pageSetup.bandTop(slot)),
           0,
         );
       }
@@ -231,7 +258,12 @@ export class HitTester {
     const front = anchors.filter((item) => !item.behind);
     found.push(...behind);
     this.collectInlinePictures(editor.lines, story, ctx, found, includeHidden);
-    this.collectCellPictures(editor.lines, ctx, found, true, 0, 0, includeHidden);
+    const active = this.activeBand(ctx);
+    if (active?.editor === editor) {
+      this.collectCellPictures(editor.lines, ctx, found, false, active.left, active.top, includeHidden);
+    } else {
+      this.collectCellPictures(editor.lines, ctx, found, true, 0, 0, includeHidden);
+    }
     found.push(...front);
   }
 
@@ -335,17 +367,20 @@ export class HitTester {
       }
       const paragraph = anchor.paragraph;
       if (editor.slot === "header" || editor.slot === "footer") {
-        for (let index = 0; index < ctx.origins.length; index += 1) {
+        const start = ctx.bandEdit?.page ?? 0;
+        const end = ctx.bandEdit ? start + 1 : ctx.origins.length;
+        for (let index = start; index < end; index += 1) {
           const at = ctx.bandAt?.(editor.slot, index);
           const type = at?.type ?? ctx.bandType?.(editor.slot, index) ?? "default";
-          if ((at?.editor ?? this.bandEditor(ctx, editor.slot, type)) !== editor) {
+          if ((at ? at.editor : this.bandEditor(ctx, editor.slot, type)) !== editor) {
             continue;
           }
           const origin = ctx.origins[index];
+          const layoutTop = ctx.pageSetup.bandTop(editor.slot);
           found.push({
             drawing: anchor.drawing, paragraph, story,
             x: origin.x + ctx.pageSetup.contentLeft() + anchor.x,
-            y: origin.y + ctx.pageSetup.bandTop(editor.slot) + anchor.y,
+            y: origin.y + bandAnchorTop(anchor, at?.top ?? layoutTop) + anchor.y,
             width: Math.max(anchor.width, 1), height: Math.max(anchor.height, 1), behind: anchor.behind,
             anchorOffset: anchor.paragraphOffset(),
             clip: { ...origin, width: ctx.pageSetup.width, height: ctx.pageSetup.height },
@@ -440,7 +475,7 @@ export class HitTester {
         continue;
       }
       let slot: "header" | "footer" | null = null;
-      if (localY >= ctx.pageSetup.headerFromEdge && localY < ctx.pageSetup.contentTop()) {
+      if (localY < ctx.pageSetup.contentTop()) {
         slot = "header";
       } else if (localY > ctx.pageSetup.contentBottom() && localY <= ctx.pageSetup.height) {
         slot = "footer";
@@ -548,19 +583,22 @@ export class HitTester {
     const kind = storyKind(story);
     const sectionIndex = storySection(story);
     const slot = story.slot === "footer" ? "footer" : "header";
-    let pageIndex = ctx.origins.findIndex((_, index) => {
+    const matches = (index: number) => {
       const at = ctx.bandAt?.(slot, index);
       if (at) {
         return at.type === kind && at.sectionIndex === sectionIndex;
       }
       return (ctx.bandType?.(slot, index) ?? "default") === kind;
-    });
+    };
+    const active = ctx.bandEdit?.page;
+    let pageIndex = active != null && ctx.bandEdit?.slot === slot && matches(active)
+      ? active : ctx.origins.findIndex((_, index) => matches(index));
     if (pageIndex < 0) {
       pageIndex = 0;
     }
     const origin = ctx.origins[pageIndex];
     const left = origin.x + ctx.pageSetup.contentLeft();
-    const top = origin.y + ctx.pageSetup.bandTop(slot);
+    const top = origin.y + (ctx.bandAt?.(slot, pageIndex).top ?? ctx.pageSetup.bandTop(slot));
     return { x: left, y: top + line.top };
   }
 
@@ -580,14 +618,15 @@ export class HitTester {
 
   cellBoxes(cell: TableCell, ctx: HitContext): TableCellBox[] {
     const found: TableCellBox[] = [];
-    if (!ctx.body) {
-      return found;
+    const visit = (box: TableCellBox) => {
+      if (box.cell === cell) found.push(box);
+    };
+    const band = this.activeBand(ctx);
+    if (band) {
+      this.walkTables(band.editor.lines, ctx, false, band.left, band.top, visit);
+    } else if (ctx.body) {
+      this.walkTables(ctx.body.lines, ctx, true, 0, 0, visit);
     }
-    this.walkTables(ctx.body.lines, ctx, true, 0, 0, (box) => {
-      if (box.cell === cell) {
-        found.push(box);
-      }
-    });
     return found;
   }
 
@@ -654,9 +693,9 @@ export class HitTester {
       this.scanLines(editor.lines, this.storyForEditor(editor, ctx), ctx, frames);
       this.scanAnchors(editor, ctx, frames);
     }
-    if (ctx.body) {
-      this.scanCellLines(ctx.body.lines, ctx, true, 0, 0, frames);
-    }
+    const band = this.activeBand(ctx);
+    if (band) this.scanCellLines(band.editor.lines, ctx, false, band.left, band.top, frames);
+    else if (ctx.body) this.scanCellLines(ctx.body.lines, ctx, true, 0, 0, frames);
     return frames;
   }
 
@@ -726,6 +765,8 @@ export class HitTester {
     if (slot === "body") {
       return { slot: "body" };
     }
+    const active = this.activeBand(ctx);
+    if (active?.editor === editor) return active.story;
     for (let i = 0; i < ctx.origins.length; i += 1) {
       const at = ctx.bandAt?.(slot, i);
       if (at?.editor === editor) {
@@ -924,13 +965,13 @@ export class HitTester {
     for (let i = 0; i < ctx.origins.length; i += 1) {
       const at = ctx.bandAt?.(slot, i);
       const type = at?.type ?? ctx.bandType?.(slot, i) ?? "default";
-      const editor = at?.editor ?? this.bandEditor(ctx, slot, type);
+      const editor = at ? at.editor : this.bandEditor(ctx, slot, type);
       if (!editor) {
         continue;
       }
       const origin = ctx.origins[i];
       const left = origin.x + ctx.pageSetup.contentLeft();
-      const top = origin.y + ctx.pageSetup.bandTop(slot);
+      const top = origin.y + (at?.top ?? ctx.pageSetup.bandTop(slot));
       const story: StoryRef = { slot, kind: type, sectionIndex: at?.sectionIndex ?? 0 };
       const hits: { line: Line; localX: number }[] = [];
       for (const line of editor.lines) {
@@ -961,7 +1002,7 @@ export class HitTester {
         }
       }
     }
-    return this.bandEditor(ctx, story.slot, kind);
+    return ctx.bandAt ? undefined : this.bandEditor(ctx, story.slot, kind);
   }
 
   private bandEditor(
@@ -979,7 +1020,24 @@ export class HitTester {
     return undefined;
   }
 
+  private activeBand(ctx: HitContext): {
+    editor: StoryEditor; story: StoryRef; left: number; top: number;
+  } | undefined {
+    const edit = ctx.bandEdit;
+    if (!edit) return undefined;
+    const at = ctx.bandAt?.(edit.slot, edit.page);
+    const origin = ctx.origins[edit.page];
+    if (!at?.editor || !origin) return undefined;
+    return {
+      editor: at.editor,
+      story: { slot: edit.slot, kind: at.type, sectionIndex: at.sectionIndex },
+      left: origin.x + ctx.pageSetup.contentLeft(),
+      top: origin.y + (at.top ?? ctx.pageSetup.bandTop(edit.slot)),
+    };
+  }
+
   private allEditors(ctx: HitContext): Array<StoryEditor | undefined> {
+    if (ctx.bandEdit) return [this.activeBand(ctx)?.editor];
     return [
       ctx.body,
       ctx.header,

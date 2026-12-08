@@ -268,6 +268,7 @@ export class AnchorLayout {
     const referencePage = Number.isFinite(pageH) ? Math.max(0, Math.floor(pageStart / pageH)) : 0;
     const baseTop = origin ?? host?.top ?? 0;
     placed.paragraphTop = baseTop;
+    placed.storyTop = constraints.storyTop ?? constraints.topMargin ?? 0;
     placed.x = set?.simplePosition
       ? set.simplePosition.x - (constraints.leftMargin ?? 0)
       : this.resolveX(drawing, paragraph, constraints, atChar, referencePage);

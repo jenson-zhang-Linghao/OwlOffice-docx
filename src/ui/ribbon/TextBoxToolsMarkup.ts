@@ -124,16 +124,15 @@ function shapePalette(target: "fill" | "line"): string {
 }
 
 export function textBoxToolsMarkup(): string {
-  return `<section class="ho-word-group" data-textbox-tools hidden>
+  return `<section class="ho-word-group" role="group" aria-label="形状样式" data-textbox-tools hidden>
     <div class="ho-word-group-body ho-word-textbox-format-controls ho-word-textbox-style-controls">
       ${changeShapeMarkup()}
       ${shapeStyleGalleryMarkup()}
       ${shapePalette("fill")}
       ${shapePalette("line")}
     </div>
-    <span>形状样式</span>
   </section>
-  <section class="ho-word-group" data-textbox-tools hidden>
+  <section class="ho-word-group" role="group" aria-label="文本" data-textbox-tools hidden>
     <div class="ho-word-group-body ho-word-textbox-format-controls">
       <div class="ho-word-drop">
         ${trigger("文字方向", RibbonIcons.textDirection)}
@@ -151,6 +150,5 @@ export function textBoxToolsMarkup(): string {
         </div>
       </div>
     </div>
-    <span>文本</span>
   </section>`;
 }

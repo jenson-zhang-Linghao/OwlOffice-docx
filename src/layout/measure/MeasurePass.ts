@@ -13,19 +13,20 @@ const EAST_ASIAN_QUOTES = new Set("“”‘’");
 const COMPRESSIBLE_PUNCTUATION = new Set("、。，．：；？！“”‘’（）［］｛｝〈〉《》「」『』【】〔〕〖〗〘〙〚〛");
 
 export class MeasurePass {
-  run(document: Document, measurer: ITextMeasurer, spacing = document.characterSpacingControl): void {
+  run(document: Document, measurer: ITextMeasurer, spacing = document.characterSpacingControl,
+    balanceSpaceWidth = document.balanceSpaceWidth): void {
     document.words.each((node) => {
-      this.measureWord(node.data, measurer, spacing, document.fitDocxCellPunctuation);
+      this.measureWord(node.data, measurer, spacing, document.fitDocxCellPunctuation, balanceSpaceWidth);
     });
   }
 
-  runWords(words: Word[], measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false): void {
+  runWords(words: Word[], measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false, balanceSpaceWidth = false): void {
     for (const word of words) {
-      this.measureWord(word, measurer, spacing, docxCell);
+      this.measureWord(word, measurer, spacing, docxCell, balanceSpaceWidth);
     }
   }
 
-  measureWord(word: Word, measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false): void {
+  measureWord(word: Word, measurer: ITextMeasurer, spacing?: CharacterSpacingControl, docxCell = false, balanceSpaceWidth = false): void {
     word.inkOffsetX = 0;
     word.punctuationFitRoom = 0;
     word.useDocxFontFallback = docxCell;
@@ -78,7 +79,9 @@ export class MeasurePass {
     }
     const eastAsian = isEastAsiaWord(word.char, word.intChar);
     const scale = characterScaleOf(style);
-    word.width = measurer.measure(word.char, style, word.intChar, docxCell);
+    word.width = balanceSpaceWidth && word.char === " " && style?.wHint === "eastAsia"
+      ? glyph / 2
+      : measurer.measure(word.char, style, word.intChar, docxCell);
     const quote = docxCell && style?.wHint === "eastAsia" && EAST_ASIAN_QUOTES.has(word.char);
     const han = docxCell && style?.wEastAsia && /\p{Script=Han}/u.test(word.char);
     if (han && scale === 1 && Math.abs(word.width - glyph) <= glyph / 8) {

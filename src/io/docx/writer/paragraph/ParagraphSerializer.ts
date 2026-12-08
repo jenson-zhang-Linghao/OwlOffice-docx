@@ -3,7 +3,7 @@ import type { Paragraph } from "../../../../model/block/Paragraph";
 import { sameLink, type TextLink } from "../../../../model/field/TextLink";
 import { enclosedShapeSymbol } from "../../../../model/inline/EnclosedChar";
 import { sameIds, sameRevision, type RevisionMark } from "../../../../model/review/Review";
-import type { TocMark } from "../../../../model/toc/Toc";
+import { tocPageLabel, type TocMark } from "../../../../model/toc/Toc";
 import { pxToPt } from "../../../../shared/units";
 import { escapeXml } from "../../ooxml/XmlEscape";
 import type { PartAssets } from "../package/PartAssets";
@@ -24,9 +24,10 @@ export class ParagraphSerializer {
     }
     const blocks = paragraph.blocks;
     const empty = blocks.length === 1 && !blocks[0].text && !blocks[0].drawing && blocks[0].charType !== "page";
-    const mark = empty ? this.runs.propertiesOf({
+    const mark = this.runs.propertiesOf(empty ? {
+      ...paragraph.paragraphMarkStyle,
       fontSizeHalfPoint: blocks[0].style.fontSizeHalfPoint, fontSizePx: blocks[0].style.fontSizePx,
-    }) : "";
+    } : paragraph.paragraphMarkStyle);
     const pPr = withTrailingProperties(paragraphPropertiesXml(paragraph.attrs), mark + sectPr);
     const marks = bookmarkXml(paragraph);
     const runs = paragraph.toc ? this.tocRuns(paragraph, paragraph.toc) : this.bodyRuns(paragraph);
@@ -179,7 +180,7 @@ export class ParagraphSerializer {
     if (toc.role === "start") return start + title;
     let inner = title;
     if (!toc.omitPage) {
-      const page = toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
+      const page = tocPageLabel(toc);
       const cached = `<w:r>${this.runs.propertiesOf(toc.pageStyle)}<w:t>${escapeXml(page)}</w:t></w:r>`;
       const field = toc.targetBookmark
         ? `<w:fldSimple w:instr=" PAGEREF ${escapeXml(toc.targetBookmark)} \\h ">${cached}</w:fldSimple>`

@@ -50,7 +50,7 @@ export class DocxWriter {
     const customTab = document.defaultTabStopTwip != null && document.defaultTabStopTwip !== 720;
     const settingsId =
       document.evenAndOddHeaders || document.mirrorMargins || document.gutterAtTop || document.adjustLineHeightInTable || document.trackRevisions || customTab ||
-        document.characterSpacingControl !== undefined || document.compatibilitySettings.length > 0 || document.decimalSymbol !== undefined
+        document.balanceSpaceWidth || document.characterSpacingControl !== undefined || document.compatibilitySettings.length > 0 || document.decimalSymbol !== undefined
         ? nextId(relSeq) : undefined;
     const commentsId = document.comments.length ? nextId(relSeq) : undefined;
     const footnotesId = document.footnotes.length ? nextId(relSeq) : undefined;
@@ -156,8 +156,8 @@ export class DocxWriter {
     };
     document.sections.forEach((section, sectionIndex) => {
       for (const type of ["default", "first", "even"] as const) {
-        take(sectionIndex, "header", type, section.headers.get(type));
-        take(sectionIndex, "footer", type, section.footers.get(type));
+        if (!section.inheritedHeaders.has(type)) take(sectionIndex, "header", type, section.headers.get(type));
+        if (!section.inheritedFooters.has(type)) take(sectionIndex, "footer", type, section.footers.get(type));
       }
     });
     return parts;
@@ -393,6 +393,7 @@ export class DocxWriter {
         ? `<w:defaultTabStop w:val="${Math.round(defaultTabStopTwip)}"/>`
         : "";
     const compat = [
+      document.balanceSpaceWidth ? "<w:balanceSingleByteDoubleByteWidth/>" : "",
       adjustLineHeightInTable ? "<w:adjustLineHeightInTable/>" : "",
       ...document.compatibilitySettings.map(({ name, uri, value }) =>
         `<w:compatSetting w:name="${escapeXml(name)}" w:uri="${escapeXml(uri)}" w:val="${escapeXml(value)}"/>`),

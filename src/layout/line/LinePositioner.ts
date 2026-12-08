@@ -42,7 +42,9 @@ export class LinePositioner {
     line.maxCharHeight = maxCharHeight;
 
     const extra = available - line.totalCharWidth;
-    const align = line.paragraph?.attrs.textAlign;
+    const toc = line.paragraph?.toc;
+    // A TOC page number is drawn separately, but its trailing right tab still anchors the title.
+    const align = toc?.role === "entry" && !toc.omitPage ? "left" : line.paragraph?.attrs.textAlign;
     if (extra > 0 && !tabbed && align === "center") {
       this.shift(line, extra / 2);
     } else if (extra > 0 && !tabbed && (align === "right" || align === "end")) {

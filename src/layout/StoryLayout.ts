@@ -6,7 +6,9 @@ import type { LinkedNode } from "../model/list/LinkedList";
 import type { Word } from "../model/inline/Word";
 import { paragraphStartWord } from "../model/flatten/WordStreamBuilder";
 import { twipToPx } from "../shared/units";
-import type { LayoutConstraints } from "./LayoutConstraints";
+import { paragraphGridPitch, type LayoutConstraints } from "./LayoutConstraints";
+import { sectionGridPitch } from "./line/FontGrid";
+import type { Table } from "../model/table/Table";
 import { LineBreaker } from "./line/LineBreaker";
 import { MeasurePass } from "./measure/MeasurePass";
 import { MixSpacing } from "./measure/MixSpacing";
@@ -17,7 +19,7 @@ import { TokenBuilder } from "./token/TokenBuilder";
 import { assignTocPages } from "../model/toc/Toc";
 import { AnchorLayout } from "./anchor/AnchorLayout";
 
-type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "leftMargin" | "pageWidth" | "linePitchPx" | "paginate" | "characterSpacingControl" | "defaultTabStopTwip" | "decimalSymbol">;
+type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" | "leftMargin" | "pageWidth" | "linePitchPx" | "sectionGridPitches" | "paginate" | "balanceSpaceWidth" | "characterSpacingControl" | "defaultTabStopTwip" | "decimalSymbol">;
 
 export class StoryLayout {
   // 首次打开和文本编辑由不同的排版实例处理，复用条件跟随已经发布的行数组。
@@ -31,19 +33,17 @@ export class StoryLayout {
 
   layout(document: Document, constraints: LayoutConstraints): Line[] {
     constraints = this.withDocumentSettings(document, constraints);
-    this.breaker.setGridPitch(constraints.linePitchPx);
-    this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
-    this.measure.run(document, constraints.measurer, constraints.characterSpacingControl);
+    this.measure.run(document, constraints.measurer, constraints.characterSpacingControl, constraints.balanceSpaceWidth);
     this.mix.apply(document);
     const tokens = this.tokens.build(document.words.head);
-    const tables = this.tableLayouter(constraints);
     for (const token of tokens) {
       if (token.kind === "table" && token.start.data.table) {
-        tables.layout(token.start.data.table, constraints);
+        this.layoutTable(token.start.data.table, token.start.data.paragraph, constraints);
       }
     }
 
-    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints)), constraints);
+    this.configureBreaker(constraints);
+    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints), constraints.measurer), constraints);
   }
 
   reflow(
@@ -54,8 +54,6 @@ export class StoryLayout {
     textAnchor?: LinkedNode<Word>,
   ): Line[] {
     constraints = this.withDocumentSettings(document, constraints);
-    this.breaker.setGridPitch(constraints.linePitchPx);
-    this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
     const unique = [...new Set(dirty)];
     const edited = unique.length === 1 && unique[0] === textAnchor?.data.paragraph ? unique[0] : undefined;
     let updated: Line[] | undefined;
@@ -64,7 +62,7 @@ export class StoryLayout {
       geometry.contentWidth === constraints.contentWidth && geometry.contentHeight === constraints.contentHeight &&
       geometry.leftMargin === constraints.leftMargin && geometry.pageWidth === constraints.pageWidth &&
       this.sameTextSettings(geometry, constraints) &&
-      geometry.linePitchPx === constraints.linePitchPx && geometry.paginate === constraints.paginate &&
+      geometry.paginate === constraints.paginate &&
       !edited.isTable && !edited.toc &&
       edited.blocks.every((block) => !block.drawing && !block.charType && !block.field && !block.footnoteId && !block.commentRef)
     ) {
@@ -80,12 +78,11 @@ export class StoryLayout {
       // 已绕排的片段不能当作普通段落行重新分页。每次从字流建立相同的定位基线。
       return this.layout(document, constraints);
     }
-    const tables = this.tableLayouter(constraints);
     for (const paragraph of unique) {
       paragraph.changed = false;
       if (paragraph.isTable) {
         if (paragraph.table) {
-          tables.layout(paragraph.table, constraints);
+          this.layoutTable(paragraph.table, paragraph, constraints);
         }
         continue;
       }
@@ -93,6 +90,7 @@ export class StoryLayout {
         ? updated
         : this.breakParagraph(document, paragraph, constraints, textAnchor);
     }
+    this.configureBreaker(constraints);
     const assembled = this.assemble(document);
     for (const line of assembled) {
       this.breaker.restoreSpacing(line);
@@ -104,6 +102,8 @@ export class StoryLayout {
   private withDocumentSettings(document: Document, constraints: LayoutConstraints): LayoutConstraints {
     return {
       ...constraints,
+      sectionGridPitches: document.kind === "body" ? document.sections.map(sectionGridPitch) : undefined,
+      balanceSpaceWidth: document.balanceSpaceWidth ?? constraints.balanceSpaceWidth,
       characterSpacingControl: document.characterSpacingControl ?? constraints.characterSpacingControl,
       defaultTabStopTwip: document.defaultTabStopTwip ?? constraints.defaultTabStopTwip,
       decimalSymbol: document.decimalSymbol ?? constraints.decimalSymbol,
@@ -111,8 +111,10 @@ export class StoryLayout {
   }
 
   private sameTextSettings(a: LayoutGeometry, b: LayoutConstraints): boolean {
-    return a.characterSpacingControl === b.characterSpacingControl &&
-      a.defaultTabStopTwip === b.defaultTabStopTwip && a.decimalSymbol === b.decimalSymbol;
+    return a.balanceSpaceWidth === b.balanceSpaceWidth && a.characterSpacingControl === b.characterSpacingControl &&
+      a.defaultTabStopTwip === b.defaultTabStopTwip && a.decimalSymbol === b.decimalSymbol &&
+      a.linePitchPx === b.linePitchPx && a.sectionGridPitches?.length === b.sectionGridPitches?.length &&
+      (a.sectionGridPitches?.every((pitch, index) => pitch === b.sectionGridPitches?.[index]) ?? true);
   }
 
   private breakParagraph(document: Document, paragraph: Paragraph, constraints: LayoutConstraints, textAnchor?: LinkedNode<Word>): Line[] {
@@ -123,10 +125,17 @@ export class StoryLayout {
     for (let node = first; node?.data.paragraph === paragraph; node = node.next) {
       words.push(node.data);
     }
-    this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl, document.fitDocxCellPunctuation);
+    this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl,
+      document.fitDocxCellPunctuation, constraints.balanceSpaceWidth);
     this.mix.applyWords(words);
     const tokens = this.tokens.buildWhile(first, (node) => node.data.paragraph === paragraph);
-    return this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints));
+    this.configureBreaker(constraints);
+    return this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints), constraints.measurer);
+  }
+
+  private configureBreaker(constraints: LayoutConstraints): void {
+    this.breaker.setGridPitch(constraints.linePitchPx, constraints.sectionGridPitches);
+    this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
   }
 
   private fitsDocxPunctuation(document: Document, constraints: LayoutConstraints): boolean {
@@ -164,10 +173,10 @@ export class StoryLayout {
     }
     this.layoutShapes(document, constraints);
     if (!flowed.wrapped) {
-      const { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, paginate,
-        characterSpacingControl, defaultTabStopTwip, decimalSymbol } = constraints;
-      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, paginate,
-        characterSpacingControl, defaultTabStopTwip, decimalSymbol });
+      const { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, sectionGridPitches, paginate,
+        balanceSpaceWidth, characterSpacingControl, defaultTabStopTwip, decimalSymbol } = constraints;
+      StoryLayout.unwrappedLayouts.set(flowed.lines, { contentWidth, contentHeight, leftMargin, pageWidth, linePitchPx, sectionGridPitches, paginate,
+        balanceSpaceWidth, characterSpacingControl, defaultTabStopTwip, decimalSymbol });
     }
     return flowed.lines;
   }
@@ -249,17 +258,17 @@ export class StoryLayout {
   }
 
   private layoutFloatingTables(document: Document, constraints: LayoutConstraints): void {
-    const tables = this.tableLayouter(constraints);
     document.paragraphs.each((node) => {
       const paragraph = node.data;
       if (paragraph.isTable && paragraph.hasAnchor && paragraph.table) {
-        tables.layout(paragraph.table, constraints);
+        this.layoutTable(paragraph.table, paragraph, constraints);
       }
     });
   }
 
-  private tableLayouter(constraints: LayoutConstraints): TableLayouter {
-    return new TableLayouter((cell, width) =>
+  private layoutTable(table: Table, paragraph: Paragraph | null, constraints: LayoutConstraints): void {
+    const pitch = constraints.adjustLineHeightInTable ? paragraphGridPitch(constraints, paragraph) : undefined;
+    new TableLayouter((cell, width) =>
       this.layout(cell, {
         ...constraints,
         contentWidth: width,
@@ -270,9 +279,9 @@ export class StoryLayout {
         storyTop: 0,
         pageWidth: width,
         pageHeight: undefined,
-        linePitchPx: constraints.adjustLineHeightInTable ? constraints.linePitchPx : undefined,
+        linePitchPx: pitch,
       }),
-    );
+    ).layout(table, constraints);
   }
 
   private canonicalTableLine(document: Document, paragraph: Paragraph): Line | null {

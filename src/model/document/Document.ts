@@ -38,6 +38,7 @@ export class Document {
   /** settings.xml 的 w:defaultTabStop，单位 twip。缺省按 Word 的 720。 */
   defaultTabStopTwip?: number;
   decimalSymbol?: string;
+  balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
   /** 直接从 DOCX 读取的单元格按行分配标点留白。 */
   fitDocxCellPunctuation = false;
@@ -59,6 +60,9 @@ export class Document {
       this.addParagraph(paragraph);
       return;
     }
+    paragraph.sectionIndex = after.attrs.endsSection && after.sectionIndex + 1 < this.sections.length
+      ? after.sectionIndex + 1
+      : after.sectionIndex;
     paragraph.node = this.paragraphs.insertAfter(after.node, paragraph);
   }
 
@@ -67,6 +71,7 @@ export class Document {
       this.addParagraph(paragraph);
       return;
     }
+    paragraph.sectionIndex = before.sectionIndex;
     paragraph.node = this.paragraphs.insertBefore(before.node, paragraph);
   }
 

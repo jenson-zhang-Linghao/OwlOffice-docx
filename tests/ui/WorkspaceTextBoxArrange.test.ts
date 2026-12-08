@@ -8,6 +8,9 @@ import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { Block } from "../../src/model/block/Block";
 import { Paragraph } from "../../src/model/block/Paragraph";
 import { Document } from "../../src/model/document/Document";
+import { Section } from "../../src/model/document/Section";
+import { assignSections } from "../../src/model/document/PageLabel";
+import { HeaderFooterResolver } from "../../src/layout/page/HeaderFooterResolver";
 import { WordStreamBuilder } from "../../src/model/flatten/WordStreamBuilder";
 import { Ribbon } from "../../src/ui/ribbon/Ribbon";
 import { Workspace } from "../../src/ui/workspace/Workspace";
@@ -95,6 +98,15 @@ function mountApp() {
     toggleSelectionPane: () => workspace.toggleSelectionPane(),
     editHeader: () => workspace.editHeader(),
     editFooter: () => workspace.editFooter(),
+    bandTools: {
+      close: () => workspace.closeBand(),
+      move: (direction) => workspace.moveBand(direction),
+      toggleBody: () => workspace.toggleBandBody(),
+      toggleLink: () => workspace.toggleBandLink(),
+      distance: (slot, pixels) => workspace.setBandDistance(slot, pixels),
+      date: () => workspace.insertBandDate(),
+      field: (field) => workspace.insertBandField(field),
+    },
     insertTableRow: () => workspace.insertTableRow(),
     deleteTableRow: () => workspace.deleteTableRow(),
     insertTableColumn: () => workspace.insertTableColumn(),
@@ -169,6 +181,104 @@ function mountApp() {
     },
   };
 }
+
+describe("页眉页脚工具", () => {
+  it("从续页双击进入，光标留在实际页，直接输入并保留页码域", async () => {
+    const app = mountApp();
+    const { workspace, model, ribbonHost, wsHost } = app;
+    try {
+      const section = new Section();
+      const header = new Document();
+      header.kind = "header";
+      const p = new Paragraph(1);
+      const field = Object.assign(new Block(), { text: "1", field: "PAGE" as const });
+      p.addBlock(field);
+      header.addParagraph(p);
+      section.headers.set("default", header);
+      model.sections.push(section);
+      const continuation = new Paragraph(2);
+      continuation.attrs.pageBreakBefore = "1";
+      continuation.addBlock(Object.assign(new Block(), { text: "续页正文" }));
+      model.addParagraph(continuation);
+      new WordStreamBuilder().buildStoryOnly(model);
+      workspace.load(model);
+      expect(workspace.pageCount).toBe(2);
+      const root = wsHost.querySelector<HTMLElement>(".ho-word-scroll")!;
+      const { pageSetup, origins } = workspace.hitContext();
+      const origin = origins[1];
+      const x = origin.x + pageSetup.contentLeft() + 5;
+      const y = origin.y + pageSetup.headerFromEdge + 5;
+      root.scrollTop = origin.y - 28;
+      root.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: x, clientY: y - root.scrollTop }));
+      expect(ribbonHost.querySelector<HTMLElement>("[data-page=band]")!.hidden).toBe(false);
+      expect(workspace.caretWorld()!.y).toBeGreaterThan(origin.y);
+      workspace.history.do(new InsertCommand(workspace, "页眉编辑"));
+      workspace.insertBandField("NUMPAGES");
+      workspace.history.undo();
+      workspace.history.redo();
+      const restored = await new DocxReader().read(await workspace.exportDocx());
+      const blocks = restored.header()!.paragraphs.head!.data.blocks;
+      expect(blocks.filter((block) => block.field).map((block) => block.field).sort()).toEqual(["NUMPAGES", "PAGE"]);
+      expect(blocks.filter((block) => !block.field).map((block) => block.text).join("")).toBe("页眉编辑");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(ribbonHost.querySelector<HTMLElement>("[data-page=band]")!.hidden).toBe(true);
+      expect(workspace.selection.caret()?.story.slot).toBe("body");
+    } finally {
+      app.dispose();
+    }
+  });
+
+  it("切换节、断开和重连上一节，距离和开关可写回", async () => {
+    const app = mountApp();
+    const { workspace, model } = app;
+    try {
+      const first = new Section();
+      const second = new Section();
+      const header = new Document();
+      header.kind = "header";
+      const h = new Paragraph(1);
+      h.addBlock(Object.assign(new Block(), { text: "共用页眉" }));
+      header.addParagraph(h);
+      first.headers.set("default", header);
+      model.sections.push(first, second);
+      model.paragraphs.head!.data.attrs.endsSection = true;
+      const p = new Paragraph(2);
+      p.addBlock(Object.assign(new Block(), { text: "第二节正文" }));
+      model.addParagraph(p);
+      assignSections(model);
+      new WordStreamBuilder().buildStoryOnly(model);
+      HeaderFooterResolver.inherit(model);
+      workspace.load(model);
+      workspace.editHeader();
+      expect(workspace.formatState("").band?.next).toBe(true);
+      workspace.moveBand(1);
+      expect(workspace.formatState("").band?.linked).toBe(true);
+      workspace.history.do(new InsertCommand(workspace, "同步"));
+      expect(first.headers.get("default")).toBe(second.headers.get("default"));
+      expect(header.paragraphText()[0]).toContain("同步");
+      workspace.toggleBandLink();
+      expect(workspace.formatState("").band?.linked).toBe(false);
+      workspace.history.do(new InsertCommand(workspace, "独立"));
+      expect(second.headers.get("default")?.paragraphText()[0]).toContain("独立");
+      expect(header.paragraphText()[0]).not.toContain("独立");
+      workspace.setBandDistance("header", 61);
+      expect(workspace.formatState("").band?.headerDistance).toBe(61);
+      workspace.toggleTitlePage();
+      expect(workspace.selection.caret()?.story).toMatchObject({ slot: "header", kind: "first", sectionIndex: 1 });
+      workspace.toggleTitlePage();
+      expect(workspace.selection.caret()?.story).toMatchObject({ slot: "header", kind: "default", sectionIndex: 1 });
+      workspace.toggleEvenOdd();
+      workspace.toggleBandLink();
+      const restored = await new DocxReader().read(await workspace.exportDocx());
+      expect(restored.sections[1].inheritedHeaders.has("default")).toBe(true);
+      expect(restored.sections[1].headers.get("default")).toBe(restored.sections[0].headers.get("default"));
+      expect(restored.sections[1].headerFromEdgePx).toBe(61);
+      expect(restored.evenAndOddHeaders).toBe(true);
+    } finally {
+      app.dispose();
+    }
+  });
+});
 
 describe("图片工具", () => {
   it("内嵌 Visio 预览支持拖动、缩放和旋转，并随 DOCX 保留原对象", async () => {

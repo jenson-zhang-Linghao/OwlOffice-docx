@@ -132,6 +132,18 @@ describe("LineMetrics 行距", () => {
     expect(metrics.leftBlank(item, true, word)).toBeCloseTo(42.666, 2);
   });
 
+  it("按默认字号定位 DOCX 字符左缩进，并按段落字号计算悬挂量", () => {
+    const metrics = new LineMetrics();
+    const paragraph = new Paragraph(1);
+    paragraph.documentIndentFontSizePx = 14;
+    paragraph.attrs = { leftChars: 428, leftTwip: 3059, hangingChars: 600, hangingTwip: 2160 };
+    const word = new Word();
+    word.block = new Block();
+    word.block.style = { fontSizePx: 24 };
+    expect(metrics.leftBlank(paragraph, true, word)).toBeCloseTo(59.92, 2);
+    expect(metrics.leftBlank(paragraph, false, word)).toBeCloseTo(203.92, 2);
+  });
+
   it("相邻段 collapse 后间距只留较大者", () => {
     const first = paragraph();
     const second = paragraph();

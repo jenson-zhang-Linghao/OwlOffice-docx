@@ -2,8 +2,8 @@ import { flagOff } from "../../model/style/ParagraphAttrs";
 import { Line } from "../../model/line/Line";
 import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
-import { tocPageRight } from "../../model/toc/Toc";
-import { glyphSizeOf } from "../measure/FontSpec";
+import { tocPageLabel, tocPageRight } from "../../model/toc/Toc";
+import type { ITextMeasurer } from "../measure/ITextMeasurer";
 import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
@@ -14,15 +14,16 @@ export class LineBreaker {
   private readonly compressor = new PunctCompressor();
   private readonly positioner = new LinePositioner();
 
-  setGridPitch(px?: number): void {
+  setGridPitch(px?: number, sectionPitches?: readonly (number | undefined)[]): void {
     this.metrics.gridPitchPx = px;
+    this.metrics.sectionGridPitches = sectionPitches;
   }
 
   setDefaultTab(px?: number, decimalSymbol?: string): void {
     this.positioner.setDefaultTab(px, decimalSymbol);
   }
 
-  break(tokens: LayoutToken[], contentWidth: number, fitDocxPunctuation = false): Line[] {
+  break(tokens: LayoutToken[], contentWidth: number, fitDocxPunctuation: boolean, measurer: ITextMeasurer): Line[] {
     const lines: Line[] = [];
     if (tokens.length === 0) {
       return lines;
@@ -48,7 +49,7 @@ export class LineBreaker {
     const open = (token: LayoutToken) => {
       const prev = lines.at(-1);
       const isFirst = !prev || prev.paragraph !== token.start.data.paragraph || prev.isLast;
-      state.line = this.startLine(token, isFirst, contentWidth);
+      state.line = this.startLine(token, isFirst, contentWidth, measurer);
       return state.line;
     };
 
@@ -122,7 +123,7 @@ export class LineBreaker {
     this.metrics.restoreSpacing(line);
   }
 
-  private startLine(token: LayoutToken, isFirst: boolean, contentWidth: number): Line {
+  private startLine(token: LayoutToken, isFirst: boolean, contentWidth: number, measurer: ITextMeasurer): Line {
     const line = new Line();
     line.startNode = token.start;
     line.paragraph = token.start.data.paragraph;
@@ -133,8 +134,10 @@ export class LineBreaker {
     const toc = line.paragraph?.toc;
     if (line.paragraph && toc?.role === "entry" && !toc.omitPage) {
       const right = tocPageRight(line.paragraph, contentWidth);
-      const pageWidth = glyphSizeOf(toc.pageStyle ?? word.getStyle()) * 3;
-      line.rightBlankWidth = Math.max(line.rightBlankWidth, contentWidth - right + pageWidth);
+      const label = tocPageLabel(toc);
+      const measured = toc.preserveCachedPage || label.length >= 3 ? label : "000";
+      const pageWidth = measurer.measure(measured, toc.pageStyle ?? word.getStyle(), 0x30);
+      line.rightBlankWidth = Math.max(line.rightBlankWidth, contentWidth - right + pageWidth + 4);
     }
     if (isFirst) {
       const label = line.paragraph?.attrs.titleSerial?.label ?? "";

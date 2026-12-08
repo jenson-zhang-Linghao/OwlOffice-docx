@@ -16,6 +16,32 @@ const relations = "http://schemas.openxmlformats.org/package/2006/relationships"
 const reader = new DocxReader();
 
 describe("DOCX 排版审计", () => {
+  it("保留段落结束标记样式并合并封面末尾重复的分页", async () => {
+    const pack = DocxPackage.fromParts({ texts: {
+      "word/document.xml": `<w:document xmlns:w="${word}"><w:body>
+        <w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Cover Pages"/></w:docPartObj></w:sdtPr>
+          <w:sdtContent>
+            <w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>Cover</w:t></w:r></w:p>
+            <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+          </w:sdtContent>
+        </w:sdt>
+        <w:p><w:pPr><w:sectPr/></w:pPr></w:p>
+        <w:p><w:r><w:br w:type="page"/><w:t>Body</w:t></w:r></w:p>
+      </w:body></w:document>`,
+      "word/settings.xml": `<w:settings xmlns:w="${word}"><w:compat><w:balanceSingleByteDoubleByteWidth/></w:compat></w:settings>`,
+    } });
+    const document = await reader.read(await pack.generate());
+    const reopened = await reader.read(await new DocxWriter().write(document));
+    for (const model of [document, reopened]) {
+      expect(model.balanceSpaceWidth).toBe(true);
+      expect(model.paragraphText()).toEqual(["Cover", "", "Body"]);
+      const paragraph = model.paragraphs.head!.data;
+      expect(paragraph.blocks[0].style.bold).not.toBe(true);
+      expect(paragraph.paragraphMarkStyle?.bold).toBe(true);
+      expect(model.paragraphs.tail!.data.blocks[0].charType).toBe("page");
+    }
+  });
+
   it("按 OPC 根关系找到非默认正文、样式、设置和页眉媒体", async () => {
     const main = `<w:document xmlns:w="${word}" xmlns:r="${office}"><w:body>
       <w:p><w:pPr><w:pStyle w:val="Large"/></w:pPr><w:r><w:t>换路径</w:t></w:r></w:p>
@@ -108,6 +134,34 @@ function readBody(body: string, extra: Record<string, string> = {}, attributes =
 }
 
 describe("DOCX 文件与度量", () => {
+  it("正文网格按段落所在节取用，固定行距和关闭贴齐的段落保留原有高度", () => {
+    const doc = readBody(`
+      <w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:sz w:val="26"/></w:rPr><w:t>One</w:t></w:r></w:p>
+      <w:p><w:pPr><w:sectPr><w:docGrid w:type="lines" w:linePitch="312"/></w:sectPr></w:pPr></w:p>
+      <w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>Two</w:t></w:r></w:p>
+      <w:p><w:pPr><w:snapToGrid w:val="0"/></w:pPr><w:r><w:t>Opt out</w:t></w:r></w:p>
+      <w:p><w:pPr><w:spacing w:lineRule="exact" w:line="180"/></w:pPr><w:r><w:t>Exact</w:t></w:r></w:p>
+      <w:p><w:pPr><w:sectPr><w:docGrid w:type="lines" w:linePitch="500"/></w:sectPr></w:pPr></w:p>
+      <w:p><w:r><w:t>Three</w:t></w:r></w:p>
+      <w:tbl><w:tblGrid><w:gridCol w:w="1500"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>
+      <w:sectPr><w:docGrid w:linePitch="312"/></w:sectPr>
+    `);
+    const layout = new StoryLayout();
+    const constraints = { contentWidth: 400, contentHeight: 800, linePitchPx: 20.8, measurer: new FallbackMeasurer() };
+    new WordStreamBuilder().buildStoryOnly(doc);
+    const lines = layout.layout(doc, constraints);
+    const [one, , two, optOut, exact, , three] = doc.paragraphs.toArray();
+    expect(one.lines[0].boxHeight).toBeCloseTo(41.6);
+    expect(two.lines[0].boxHeight).toBeCloseTo(500 / 15);
+    expect(optOut.lines[0].boxHeight).toBeLessThan(two.lines[0].boxHeight!);
+    expect(exact.lines[0].boxHeight).toBe(12);
+    expect(three.lines[0].boxHeight).toBeCloseTo(optOut.lines[0].boxHeight!);
+
+    doc.sections[1].linePitchPx = 40;
+    layout.reflow(doc, constraints, [three], lines);
+    expect(two.lines[0].boxHeight).toBe(40);
+  });
+
   it("读取 Strict 的长度和百分数，并归一化写成 Transitional", async () => {
     const ns = "http://purl.oclc.org/ooxml/wordprocessingml/main";
     const doc = reader.readPackage(DocxPackage.fromParts({ texts: {

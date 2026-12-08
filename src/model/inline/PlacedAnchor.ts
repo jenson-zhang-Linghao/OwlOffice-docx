@@ -4,6 +4,7 @@ import type { Paragraph } from "../block/Paragraph";
 export class PlacedAnchor {
   x = 0;
   y = 0;
+  storyTop = 0;
   paragraphTop?: number;
   pageIndex?: number;
   /** 锚点段落在环绕前所属的页。 */

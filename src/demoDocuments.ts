@@ -1,0 +1,18 @@
+export const DEMO_DOCUMENTS = [
+  { id: "toc", title: "目录与大纲", file: "toc-demo.docx" },
+  { id: "table", title: "表格版式", file: "table-demo.docx" },
+  { id: "review", title: "批注与修订", file: "review-demo.docx" },
+  { id: "header", title: "页眉、页脚与分节", file: "header-demo.docx" },
+  { id: "paragraph", title: "段落排版", file: "paragraph-demo.docx" },
+  { id: "mix", title: "中西文混排", file: "mix-demo.docx" },
+  { id: "span", title: "表格跨页与合并", file: "table-span-demo.docx" },
+  { id: "wrap", title: "图片与文字环绕", file: "wrap-demo.docx" },
+  { id: "graphic", title: "形状、文本框与公式", file: "graphic-demo.docx" },
+  { id: "shape", title: "形状与文本框", file: "shape-demo.docx" },
+  { id: "math", title: "数学公式", file: "math-demo.docx" },
+  { id: "link", title: "超链接", file: "link-demo.docx" },
+  { id: "find", title: "查找与替换", file: "find-demo.docx" },
+  { id: "review-track", title: "修订对照", file: "review-track-demo.docx" },
+  { id: "review-notes", title: "批注与脚注", file: "review-notes-demo.docx" },
+  { id: "pages", title: "分页、缩放与打印", file: "pages-demo.docx" },
+] as const;

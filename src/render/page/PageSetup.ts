@@ -20,6 +20,7 @@ export interface PageSetupInit {
   pageGap?: number;
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
+  balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
   defaultTabStopTwip?: number;
   decimalSymbol?: string;
@@ -40,6 +41,7 @@ export class PageSetup {
   pageGap: number;
   linePitchPx?: number;
   adjustLineHeightInTable?: boolean;
+  balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
   defaultTabStopTwip?: number;
   decimalSymbol?: string;
@@ -58,6 +60,7 @@ export class PageSetup {
     this.pageGap = init.pageGap ?? 24;
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
+    this.balanceSpaceWidth = init.balanceSpaceWidth;
     this.characterSpacingControl = init.characterSpacingControl;
     this.defaultTabStopTwip = init.defaultTabStopTwip;
     this.decimalSymbol = init.decimalSymbol;
@@ -117,6 +120,7 @@ export class PageSetup {
     }
     this.linePitchPx = init.linePitchPx;
     this.adjustLineHeightInTable = init.adjustLineHeightInTable;
+    this.balanceSpaceWidth = init.balanceSpaceWidth;
     this.characterSpacingControl = init.characterSpacingControl;
     this.defaultTabStopTwip = init.defaultTabStopTwip;
     this.decimalSymbol = init.decimalSymbol;

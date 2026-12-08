@@ -3,6 +3,7 @@ import { DocxReader } from "./io/docx/reader/DocxReader";
 import { Ribbon } from "./ui/ribbon/Ribbon";
 import { StatusBar } from "./ui/statusbar/StatusBar";
 import { Workspace } from "./ui/workspace/Workspace";
+import { DEMO_DOCUMENTS } from "./demoDocuments";
 import { documentStats } from "./edit/DocumentStats";
 import type { Drawing } from "./model/inline/Drawing";
 import "./styles/workspace.css";
@@ -23,6 +24,11 @@ app.innerHTML = `
   <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
   <input id="replace-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
   <div id="open-feedback" class="ho-word-open-feedback" role="status" hidden></div>
+  <div class="ho-word-open-progress" role="status" hidden>
+    <strong>正在打开文档…</strong>
+    <span class="ho-word-open-name"></span>
+    <progress aria-label="正在打开文档"></progress>
+  </div>
   <div id="workspace"></div>
   <footer id="statusbar" aria-label="文档状态"></footer>
 `;
@@ -32,12 +38,20 @@ const fileInput = app.querySelector<HTMLInputElement>("#file");
 const imageInput = app.querySelector<HTMLInputElement>("#image");
 const replaceImageInput = app.querySelector<HTMLInputElement>("#replace-image");
 const openFeedback = app.querySelector<HTMLElement>("#open-feedback");
+const openProgress = app.querySelector<HTMLElement>(".ho-word-open-progress")!;
+const openProgressName = openProgress.querySelector<HTMLElement>(".ho-word-open-name")!;
 const workspaceHost = app.querySelector<HTMLElement>("#workspace");
 const statusHost = app.querySelector<HTMLElement>("#statusbar");
 if (!ribbonHost || !fileInput || !imageInput || !replaceImageInput || !openFeedback || !workspaceHost || !statusHost) {
   throw new Error("app chrome missing");
 }
 
+const documentFontsReady = Promise.allSettled(document.fonts ? [
+  document.fonts.load('400 12px "Carlito"'),
+  document.fonts.load('700 12px "Carlito"'),
+  document.fonts.load('italic 400 12px "Carlito"'),
+  document.fonts.load('italic 700 12px "Carlito"'),
+] : []);
 const workspace = new Workspace(workspaceHost);
 let replaceImageTarget: Drawing | undefined;
 new StatusBar(statusHost, workspace);
@@ -68,6 +82,7 @@ const ribbon = new Ribbon(ribbonHost, {
   },
   newBlank: () => {
     openRequest++;
+    setOpenProgress();
     caption = "未命名文档";
     showOpenFeedback("");
     workspace.newBlank();
@@ -100,6 +115,15 @@ const ribbon = new Ribbon(ribbonHost, {
   toggleSelectionPane: () => workspace.toggleSelectionPane(),
   editHeader: () => workspace.editHeader(),
   editFooter: () => workspace.editFooter(),
+  bandTools: {
+    close: () => workspace.closeBand(),
+    move: (direction) => workspace.moveBand(direction),
+    toggleBody: () => workspace.toggleBandBody(),
+    toggleLink: () => workspace.toggleBandLink(),
+    distance: (slot, pixels) => workspace.setBandDistance(slot, pixels),
+    date: () => workspace.insertBandDate(),
+    field: (field) => workspace.insertBandField(field),
+  },
   insertTableRow: () => workspace.insertTableRow(),
   deleteTableRow: () => workspace.deleteTableRow(),
   insertTableColumn: () => workspace.insertTableColumn(),
@@ -158,38 +182,9 @@ workspace.onSave(() => {
 workspace.newBlank();
 
 const demoName = new URLSearchParams(location.search).get("demo");
-if (demoName === "toc") {
-  void openDemo("toc-demo.docx");
-} else if (demoName === "header") {
-  void openDemo("header-demo.docx");
-} else if (demoName === "wrap") {
-  void openDemo("wrap-demo.docx");
-} else if (demoName === "paragraph") {
-  void openDemo("paragraph-demo.docx");
-} else if (demoName === "mix") {
-  void openDemo("mix-demo.docx");
-} else if (demoName === "table") {
-  void openDemo("table-demo.docx");
-} else if (demoName === "span") {
-  void openDemo("table-span-demo.docx");
-} else if (demoName === "link") {
-  void openDemo("link-demo.docx");
-} else if (demoName === "review") {
-  void openDemo("review-demo.docx");
-} else if (demoName === "review-track") {
-  void openDemo("review-track-demo.docx");
-} else if (demoName === "review-notes") {
-  void openDemo("review-notes-demo.docx");
-} else if (demoName === "graphic") {
-  void openDemo("graphic-demo.docx");
-} else if (demoName === "shape") {
-  void openDemo("shape-demo.docx");
-} else if (demoName === "math") {
-  void openDemo("math-demo.docx");
-} else if (demoName === "find") {
-  void openDemo("find-demo.docx");
-} else if (demoName === "pages") {
-  void openDemo("pages-demo.docx");
+const demo = DEMO_DOCUMENTS.find(({ id }) => id === demoName);
+if (demo) {
+  void openDemo(demo.file);
 }
 
 async function downloadDocx(): Promise<void> {
@@ -239,14 +234,7 @@ fileInput.addEventListener("change", async () => {
     return;
   }
   fileInput.value = "";
-  const request = ++openRequest;
-  try {
-    await openNamedDocument(await file.arrayBuffer(), file.name, request);
-  } catch (error) {
-    if (request === openRequest) {
-      showOpenFeedback(`无法打开 ${file.name}。${error instanceof Error ? error.message : "读取文档失败"}`);
-    }
-  }
+  await openNamedDocument(file.name, () => file.arrayBuffer());
 });
 
 imageInput.addEventListener("change", async () => {
@@ -272,22 +260,64 @@ replaceImageInput.addEventListener("change", async () => {
 });
 
 async function openDemo(name: string): Promise<void> {
-  const request = ++openRequest;
-  const response = await fetch(`${import.meta.env.BASE_URL}${name}`, { cache: "no-store" });
-  if (!response.ok) throw new Error(`Unable to load demo document: ${name}`);
-  await openNamedDocument(await response.arrayBuffer(), name, request);
+  await openNamedDocument(name, async () => {
+    const response = await fetch(`${import.meta.env.BASE_URL}${name}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("读取示例文档失败");
+    return response.arrayBuffer();
+  });
 }
 
-async function openNamedDocument(data: ArrayBuffer, name: string, request: number): Promise<void> {
-  const legacy = DocReader.matches(data) ? await new DocReader().read(data) : undefined;
-  const document = legacy?.document ?? await new DocxReader().read(data);
-  if (request !== openRequest) return;
-  document.fileName = name;
-  workspace.load(document);
-  caption = name;
-  const warnings = legacy?.warnings;
-  showOpenFeedback(warnings?.length ? `已导入旧版 Word 文档。${warnings.join("、")}可能不完整。` : "");
-  ribbon.sync();
+async function openNamedDocument(name: string, read: () => Promise<ArrayBuffer>): Promise<void> {
+  const request = ++openRequest;
+  showOpenFeedback("");
+  setOpenProgress(name);
+  try {
+    const [data] = await Promise.all([read(), paintOpenProgress(), documentFontsReady]);
+    if (request !== openRequest) return;
+    const legacy = DocReader.matches(data) ? await new DocReader().read(data) : undefined;
+    const document = legacy?.document ?? await new DocxReader().read(data);
+    if (request !== openRequest) return;
+    document.fileName = name;
+    workspace.load(document);
+    caption = name;
+    const warnings = legacy?.warnings;
+    showOpenFeedback(warnings?.length ? `已导入旧版 Word 文档。${warnings.join("、")}可能不完整。` : "");
+    ribbon.sync();
+  } catch (error) {
+    if (request === openRequest) {
+      showOpenFeedback(`无法打开 ${name}。${error instanceof Error ? error.message : "读取文档失败"}`);
+    }
+  } finally {
+    if (request === openRequest) setOpenProgress();
+  }
+}
+
+function setOpenProgress(name?: string): void {
+  openProgressName.textContent = name ?? "";
+  openProgress.hidden = name === undefined;
+  if (openProgress.hidden) {
+    workspaceHost?.removeAttribute("aria-busy");
+  } else {
+    workspaceHost?.setAttribute("aria-busy", "true");
+  }
+}
+
+function paintOpenProgress(): Promise<void> {
+  if (document.hidden) return Promise.resolve();
+  // The first animation callback runs before paint. Yield one rendered frame
+  // before XML parsing or layout can occupy the main thread.
+  return new Promise((resolve) => {
+    const timeout = window.setTimeout(finish, 100);
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(finish);
+    });
+    // A tab that becomes hidden may stop receiving animation frames.
+    function finish(): void {
+      window.clearTimeout(timeout);
+      window.cancelAnimationFrame(frame);
+      resolve();
+    }
+  });
 }
 
 function showOpenFeedback(message: string): void {

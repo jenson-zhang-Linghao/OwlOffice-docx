@@ -24,17 +24,18 @@ export class ParagraphParser {
     const paragraph = new Paragraph(ctx.nextId());
     const pPr = first(pNode, "w:pPr");
     paragraph.attrs = this.properties.parse(pPr, ctx);
+    paragraph.documentIndentFontSizePx = ctx.styles.docDefaultRun?.fontSizePx;
 
     const styleId = paragraph.attrs.styleId ?? (ctx.applyDefaults ? ctx.styles.defaultParagraphStyleId : undefined);
     const fromStyle = styleId ? ctx.styles.getResolved(styleId).runStyle : undefined;
-    paragraph.inheritedRunStyle = ctx.applyDefaults ? mergeRunStyle(ctx.styles.docDefaultRun, fromStyle) : fromStyle;
-    const pPrRun = this.properties.parseDirectRun(pPr);
-    if (pPrRun) {
-      paragraph.inheritedRunStyle = mergeRunStyle(
-        paragraph.inheritedRunStyle,
-        this.runProperties.parse(pPrRun, ctx.themeFonts),
-      );
-    }
+    const bodyRunStyle = ctx.applyDefaults ? mergeRunStyle(ctx.styles.docDefaultRun, fromStyle) : fromStyle;
+    const mark = this.properties.parseDirectRun(pPr);
+    // Direct properties on pPr/rPr apply to the paragraph mark. Existing
+    // text runs still inherit their formatting from the paragraph style.
+    if (mark) paragraph.paragraphMarkStyle = this.runProperties.parse(mark, ctx.themeFonts);
+    paragraph.inheritedRunStyle = paragraph.paragraphMarkStyle
+      ? mergeRunStyle(bodyRunStyle, paragraph.paragraphMarkStyle)
+      : bodyRunStyle;
 
     const probe = this.probe(pNode);
     paragraph.bookmarks = probe.bookmarks;
@@ -59,7 +60,7 @@ export class ParagraphParser {
         continue;
       }
       if (source.enclosed) {
-        const block = this.runs.parse(source.node, ctx, paragraph.inheritedRunStyle);
+        const block = this.runs.parse(source.node, ctx, bodyRunStyle);
         block.text = source.enclosed.text;
         block.enclosed = source.enclosed.spec;
         block.revision = source.revision;
@@ -72,7 +73,7 @@ export class ParagraphParser {
         paragraph.addBlock(block);
         continue;
       }
-      const blocks = this.runs.parseContents(source.node, ctx, paragraph.inheritedRunStyle, tocEntry);
+      const blocks = this.runs.parseContents(source.node, ctx, bodyRunStyle, tocEntry);
       for (const [index, block] of blocks.entries()) {
         if (source.field) {
           block.field = source.field;

@@ -7,10 +7,10 @@ import { outlineLabelWidth } from "../../model/style/OutlineLabel";
 import { parseNumber, twipToPx } from "../../shared/units";
 import { fontSizeOf } from "../measure/FontSpec";
 import { DEFAULT_FONT_SIZE, INDENT_CHAR_WIDTH, LINE_HEIGHT_RATIO } from "../LayoutConstants";
-import { snappedLineMultiple } from "./FontGrid";
+import { EAST_ASIAN_LEADING, snappedLineMultiple } from "./FontGrid";
+import { paragraphGridPitch } from "../LayoutConstraints";
 
 // Use the document font's vertical metrics even if the browser paints a substitute.
-const EAST_ASIAN_LEADING = 83 / 64;
 const DENG_XIAN_LINE_HEIGHT_RATIO = (1659 + 475) / 2048 * EAST_ASIAN_LEADING;
 const BAOLI_LINE_HEIGHT_RATIO = (1060 + 340) / 1000 * EAST_ASIAN_LEADING;
 const FONT_LINE_HEIGHT_RATIOS = new Map([
@@ -35,17 +35,23 @@ export function indentUnit(word: Word | null | undefined): number {
 
 export class LineMetrics {
   gridPitchPx?: number;
+  sectionGridPitches?: readonly (number | undefined)[];
 
   leftBlank(paragraph: Paragraph | null, isFirst: boolean, firstWord: Word | null): number {
     if (!paragraph) {
       return 0;
     }
     const unit = indentUnit(firstWord);
-    const left = sideIndent(paragraph.attrs.leftChars, paragraph.attrs.leftTwip, unit);
+    const { leftChars, leftTwip, hangingChars, hangingTwip } = paragraph.attrs;
+    const left = sideIndent(leftChars, leftTwip, paragraph.documentIndentFontSizePx ?? unit);
+    const hanging = sideIndent(hangingChars, hangingTwip, unit);
+    if (paragraph.documentIndentFontSizePx != null && leftChars && hangingChars && hanging > 0) {
+      // Word measures the first-line origin in default characters and the hang in paragraph characters.
+      return isFirst ? left : left + hanging;
+    }
     if (!isFirst) {
       return left;
     }
-    const hanging = sideIndent(paragraph.attrs.hangingChars, paragraph.attrs.hangingTwip, unit);
     if (hanging > 0) {
       return left - hanging;
     }
@@ -72,7 +78,7 @@ export class LineMetrics {
   }
 
   snapsToGrid(paragraph: Paragraph | null): boolean {
-    return !flagOff(paragraph?.attrs.snapToGrid) && this.gridPitchPx != null && this.gridPitchPx > 0;
+    return !flagOff(paragraph?.attrs.snapToGrid) && this.pitch(paragraph) > 0;
   }
 
   lineHeight(paragraph: Paragraph | null, maxFontSize: number, naturalHeight?: number): number {
@@ -84,9 +90,8 @@ export class LineMetrics {
     const autoRule = rule == null || rule === "" || rule === "auto";
     const multiple = autoRule && line != null && line > 0 ? line / 240 : 1;
     const fromTwip = line != null && line > 0 ? twipToPx(line) : 0;
-    const snap = autoRule && this.snapsToGrid(paragraph);
-    const rows = snap ? snappedLineMultiple(multiple, size, this.gridPitchPx!) : multiple;
-    const auto = snap ? this.gridPitchPx! * rows : single * multiple;
+    const pitch = autoRule && !flagOff(attrs?.snapToGrid) ? this.pitch(paragraph) : 0;
+    const auto = pitch > 0 ? pitch * snappedLineMultiple(multiple, size, pitch) : single * multiple;
 
     if (rule === "exact") {
       return fromTwip > 0 ? fromTwip : auto;
@@ -199,12 +204,12 @@ export class LineMetrics {
     const attrs = paragraph.attrs;
     const auto = side === "before" ? attrs.beforeAutospacing : attrs.afterAutospacing;
     if (auto != null && !flagOff(auto)) {
-      return this.lineUnitPx();
+      return this.lineUnitPx(paragraph);
     }
     const lines = side === "before" ? attrs.beforeLines : attrs.afterLines;
     const lineCount = parseNumber(lines);
     if (lineCount != null) {
-      return (Math.max(0, lineCount) / 100) * this.lineUnitPx();
+      return (Math.max(0, lineCount) / 100) * this.lineUnitPx(paragraph);
     }
     const twipish = side === "before" ? attrs.before : attrs.after;
     const abs = parseNumber(twipish);
@@ -215,11 +220,12 @@ export class LineMetrics {
   }
 
   /** 段前/段后「行」单位：有网格用 linePitch，否则用默认单倍行高。 */
-  private lineUnitPx(): number {
-    if (this.gridPitchPx != null && this.gridPitchPx > 0) {
-      return this.gridPitchPx;
-    }
-    return DEFAULT_FONT_SIZE * LINE_HEIGHT_RATIO;
+  private lineUnitPx(paragraph: Paragraph): number {
+    return this.pitch(paragraph) || DEFAULT_FONT_SIZE * LINE_HEIGHT_RATIO;
+  }
+
+  private pitch(paragraph: Paragraph | null): number {
+    return paragraphGridPitch({ linePitchPx: this.gridPitchPx, sectionGridPitches: this.sectionGridPitches }, paragraph) ?? 0;
   }
 }
 

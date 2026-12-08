@@ -7,29 +7,26 @@ export type ViewHost = Pick<Workspace, "viewState" | "toggleNavigationPane" | "s
 export function viewMarkup(): string {
   return `
     <div class="ho-word-ribbon-page ho-word-view-page" data-page="view" hidden>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="视图">
         <div class="ho-word-group-body">
           ${button("headings", "大纲", RibbonIcons.wordCount)}
           ${button("focus", "专注", RibbonIcons.selectionPane, true)}
         </div>
-        <span>视图</span>
       </section>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="显示">
         <div class="ho-word-view-options">
           <label><input type="checkbox" data-view-option="ruler">标尺</label>
           <label><input type="checkbox" data-view-option="grid">网格线</label>
           <label><input type="checkbox" data-view-option="navigation">导航窗格</label>
         </div>
-        <span>显示</span>
       </section>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="缩放">
         <div class="ho-word-group-body">
           ${button("zoom", "缩放", RibbonIcons.find)}
           ${button("actual", "100%", RibbonIcons.pageNumber, true)}
           ${button("page", "单页", RibbonIcons.blankPage, true)}
           ${button("width", "页宽", RibbonIcons.alignObjects, true)}
         </div>
-        <span>缩放</span>
       </section>
     </div>`;
 }

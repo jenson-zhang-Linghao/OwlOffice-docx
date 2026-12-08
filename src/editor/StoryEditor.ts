@@ -66,6 +66,7 @@ export class StoryEditor extends EditorBase {
     target?: Draw,
     range: PageRange = { start: 0, end: origins.length },
     fieldText?: Map<Block, string>,
+    bandTop?: number,
   ): void {
     const draw = target ?? (this.draw instanceof Draw ? this.draw : null);
     if (!draw || range.start >= range.end) {
@@ -76,7 +77,7 @@ export class StoryEditor extends EditorBase {
       return;
     }
     for (let index = range.start; index < range.end; index += 1) {
-      this.paintBand(draw, origins[index], labels?.[index] ?? fallbackLabel(index, origins.length));
+      this.paintBand(draw, origins[index], labels?.[index] ?? fallbackLabel(index, origins.length), bandTop);
     }
   }
 
@@ -98,6 +99,7 @@ export class StoryEditor extends EditorBase {
       pageHeight: this.pageSetup.height,
       linePitchPx: this.pageSetup.linePitchPx,
       adjustLineHeightInTable: this.pageSetup.adjustLineHeightInTable,
+      balanceSpaceWidth: this.pageSetup.balanceSpaceWidth,
       characterSpacingControl: this.pageSetup.characterSpacingControl,
       defaultTabStopTwip: this.pageSetup.defaultTabStopTwip,
       decimalSymbol: this.pageSetup.decimalSymbol,
@@ -180,15 +182,20 @@ export class StoryEditor extends EditorBase {
     return pages;
   }
 
-  private paintBand(draw: Draw, origin: PageOrigin, label: PageLabel): void {
+  private paintBand(draw: Draw, origin: PageOrigin, label: PageLabel, offset?: number): void {
     const left = origin.x + this.pageSetup.contentLeft();
-    const top = origin.y + this.pageSetup.bandTop(this.slot === "footer" ? "footer" : "header");
-    this.paintAnchors(draw, [origin], true, (anchor) => ({ x: left + anchor.x, y: top + anchor.y }));
+    const defaultOffset = this.pageSetup.bandTop(this.slot === "footer" ? "footer" : "header");
+    const top = origin.y + (offset ?? defaultOffset);
+    const locate = (anchor: PlacedAnchor) => ({
+      x: left + anchor.x,
+      y: bandAnchorTop(anchor, top - origin.y) + origin.y + anchor.y,
+    });
+    this.paintAnchors(draw, [origin], true, locate);
     const view: FieldView = { values: fieldValues(label), text: this.fieldText([label], 1), showMarks: this.showMarks };
     for (const line of this.lines) {
       this.painter.paintLine(draw, line, left, top + line.top, label.pageNumber, view);
     }
-    this.paintAnchors(draw, [origin], false, (anchor) => ({ x: left + anchor.x, y: top + anchor.y }));
+    this.paintAnchors(draw, [origin], false, locate);
   }
 
   private fieldText(labels: PageLabel[] | undefined, pageCount: number): Map<Block, string> {
@@ -241,4 +248,13 @@ function fallbackLabel(pageIndex: number, total: number): PageLabel {
     sectionPages: total,
     totalPages: total,
   };
+}
+
+export function bandAnchorTop(placed: PlacedAnchor, displayTop: number): number {
+  const anchor = placed.drawing.anchorSet;
+  const paperRelative = anchor?.simplePosition ||
+    anchor?.topFrom === "page" || anchor?.topFrom === "margin" ||
+    anchor?.topFrom === "topMargin" || anchor?.topFrom === "bottomMargin" ||
+    anchor?.topFrom === "insideMargin" || anchor?.topFrom === "outsideMargin";
+  return paperRelative ? placed.storyTop : displayTop;
 }

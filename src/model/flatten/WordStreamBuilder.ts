@@ -3,7 +3,7 @@ import { Word } from "../inline/Word";
 import type { Block } from "../block/Block";
 import type { Paragraph } from "../block/Paragraph";
 import type { LinkedNode } from "../list/LinkedList";
-import { isReferenceField } from "../document/PageLabel";
+import { isPageNumberField, isReferenceField } from "../document/PageLabel";
 
 export function paragraphStartWord(anchor: LinkedNode<Word>): LinkedNode<Word> {
   let first = anchor;
@@ -78,7 +78,7 @@ export class WordStreamBuilder {
         word.block = block;
         word.paragraph = paragraph;
         document.words.append(word);
-      } else if ((block.enclosed || block.asianLayout || block.field === "FORMULA" || isReferenceField(block.field)
+      } else if ((block.enclosed || block.asianLayout || block.field === "FORMULA" || isReferenceField(block.field) || isPageNumberField(block.field)
         || block.commentRef || block.footnoteId || block.endnoteId) && block.text) {
         const word = new Word();
         word.char = block.text;

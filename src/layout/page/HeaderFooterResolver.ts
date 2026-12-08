@@ -34,37 +34,27 @@ export class HeaderFooterResolver {
     kind: "header" | "footer",
     evenAndOdd: boolean,
   ): void {
-    let lastDefault: Document | undefined;
-    let lastFirst: Document | undefined;
-    let lastEven: Document | undefined;
-
-    for (const section of sections) {
-      const map = section[mapKey];
-      const currentDefault = map.get("default");
-      if (currentDefault) {
-        lastDefault = currentDefault;
-      } else if (lastDefault) {
-        map.set("default", lastDefault);
-      }
-
-      if (section.titlePg) {
-        const currentFirst = map.get("first");
-        if (currentFirst) {
-          lastFirst = currentFirst;
-        } else {
-          lastFirst ??= emptyStory(kind);
-          map.set("first", lastFirst);
+    for (const type of ["default", "first", "even"] as const) {
+      let previous: Document | undefined;
+      let blank: Document | undefined;
+      for (const section of sections) {
+        const map = section[mapKey];
+        const inherited = kind === "header" ? section.inheritedHeaders : section.inheritedFooters;
+        const current = map.get(type);
+        if (current && !inherited.has(type)) {
+          previous = current;
+          continue;
         }
-      }
-
-      if (evenAndOdd) {
-        const currentEven = map.get("even");
-        if (currentEven) {
-          lastEven = currentEven;
-        } else {
-          lastEven ??= emptyStory(kind);
-          map.set("even", lastEven);
+        if (type === "first" && !section.titlePg || type === "even" && !evenAndOdd) {
+          if (!previous) map.delete(type);
+          else map.set(type, previous);
+          inherited.add(type);
+          continue;
         }
+        if (!previous && type !== "default") blank ??= emptyStory(kind);
+        if (previous || blank) map.set(type, (previous ?? blank)!);
+        else map.delete(type);
+        inherited.add(type);
       }
     }
   }

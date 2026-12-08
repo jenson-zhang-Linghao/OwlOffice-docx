@@ -1,3 +1,6 @@
+import { DEMO_DOCUMENTS } from "../../demoDocuments";
+import type { BandSlot } from "../../edit/HeaderFooterCommand";
+import type { PageNumberField } from "../../model/document/PageLabel";
 import type { FormatAction, LineSpacingPreset, ParagraphGapPreset } from "../../edit/FormatCommand";
 import type {
   AlignAction,
@@ -110,6 +113,15 @@ export interface RibbonHost {
   toggleSelectionPane?(): void;
   editHeader(): void;
   editFooter(): void;
+  bandTools?: {
+    close(): void;
+    move(direction: -1 | 1): void;
+    toggleBody(): void;
+    toggleLink(): void;
+    distance(slot: BandSlot, pixels: number): void;
+    date(): void;
+    field(field: PageNumberField): void;
+  };
   insertTableRow(): void;
   deleteTableRow(): void;
   insertTableColumn(): void;
@@ -200,6 +212,16 @@ export interface RibbonState {
   borderFlags?: TableBorderFlags;
   titlePg: boolean;
   evenAndOdd: boolean;
+  band?: {
+    slot: BandSlot;
+    showBody: boolean;
+    previous: boolean;
+    next: boolean;
+    linkAvailable: boolean;
+    linked: boolean;
+    headerDistance: number;
+    footerDistance: number;
+  };
   /** 当前段的编号级别，从 0 起。没有编号时缺省。 */
   listLevel?: number;
   /** 当前段的项目符号字符。不是项目符号时缺省。 */
@@ -223,7 +245,7 @@ export interface RibbonState {
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 const HIGHLIGHTS = ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#0000FF", "#FF0000", "#000080", "#008080", "#008000", "#800080", "#800000", "#808000", "#808080", "#C0C0C0"];
 
-type RibbonPage = "home" | "insert" | "references" | "review" | "view" | "table" | "picture";
+type RibbonPage = "home" | "insert" | "references" | "review" | "view" | "table" | "picture" | "band";
 
 let nextGalleryId = 0;
 
@@ -246,6 +268,7 @@ export class Ribbon {
   private customMultilevel?: MultilevelLevelSpec[];
   private page: RibbonPage = "home";
   private hadPicture = false;
+  private hadBand = false;
   private pictureFeedbackTimer?: number;
   private alignReference: AlignReference = "margin";
 
@@ -316,7 +339,7 @@ export class Ribbon {
 
   private onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.el.querySelector(".ho-word-drop.is-open")) {
-      const popover = this.el.querySelector(".ho-word-drop.is-open:is(.ho-table-drop, .ho-picture-drop, :has(> [data-ribbon-gallery]))");
+      const popover = this.el.querySelector(".ho-word-drop.is-open:is(.ho-table-drop, .ho-picture-drop, .ho-word-demo-drop, :has(> [data-ribbon-gallery]))");
       if (popover?.contains(document.activeElement)) {
         popover.querySelector<HTMLButtonElement>("[data-drop-toggle]")?.focus();
         event.preventDefault();
@@ -327,7 +350,7 @@ export class Ribbon {
 
   private onMouseDown = (event: MouseEvent): void => {
     const target = event.target as HTMLElement;
-    if (target.closest("select, option, input, textarea, .ho-word-color-dialog")) {
+    if (target.closest("select, option, input, textarea, .ho-word-color-dialog, .ho-word-demo-menu a")) {
       return;
     }
     event.preventDefault();
@@ -425,6 +448,18 @@ export class Ribbon {
     if (notes) {
       notes.innerHTML = noteList(state.notes ?? []);
     }
+    const hasBand = !!state.band;
+    this.el.querySelector<HTMLButtonElement>("[data-tab=band]")!.hidden = !hasBand;
+    const enteredBand = hasBand && !this.hadBand;
+    if (enteredBand) {
+      this.closeDrops();
+      this.showPage("band");
+    } else if (!hasBand && this.page === "band") {
+      this.showPage("home");
+    }
+    this.hadBand = hasBand;
+    if (state.band) this.syncBandTools(state.band);
+
     const tableTab = this.el.querySelector<HTMLButtonElement>("[data-tab=table]");
     if (tableTab) {
       tableTab.hidden = !state.inTable;
@@ -434,18 +469,18 @@ export class Ribbon {
       pictureTab.hidden = !state.inPicture;
       pictureTab.textContent = state.pictureIsTextBox ? "文本框工具" : "图片工具";
     }
-    if (state.inPicture && !this.hadPicture) {
+    if (state.inPicture && !this.hadPicture && !enteredBand) {
       this.showPage("picture");
     } else if (!state.inPicture && this.page === "picture") {
-      this.showPage("home");
+      this.showPage(hasBand ? "band" : "home");
     }
     this.hadPicture = state.inPicture;
-    if (revealTableLayout && state.inTable && this.page !== "table") {
+    if (revealTableLayout && state.inTable && this.page !== "table" && !enteredBand) {
       this.closeDrops();
       this.showPage("table");
     } else if (!state.inTable && this.page === "table") {
       this.closeDrops();
-      this.showPage("home");
+      this.showPage(hasBand ? "band" : "home");
     }
     if (this.page === "table" && state.tableLayout) this.syncTableLayout(state.tableLayout);
     if (this.page === "picture") this.syncPictureAppearance(state);
@@ -996,7 +1031,7 @@ export class Ribbon {
     }
     const tab = el.closest<HTMLElement>("[data-tab]");
     const page = tab?.dataset.tab;
-    if (page === "home" || page === "insert" || page === "references" || page === "review" || page === "view" || page === "table" || page === "picture") {
+    if (page === "home" || page === "insert" || page === "references" || page === "review" || page === "view" || page === "table" || page === "picture" || page === "band") {
       this.closeDrops();
       this.showPage(page);
       if (page !== "home" && page !== "insert") this.sync();
@@ -1047,6 +1082,18 @@ export class Ribbon {
       this.actions.editHeader();
     } else if (act === "edit-footer") {
       this.actions.editFooter();
+    } else if (act === "band-close") {
+      this.actions.bandTools?.close();
+    } else if (act === "band-previous" || act === "band-next") {
+      this.actions.bandTools?.move(act === "band-previous" ? -1 : 1);
+    } else if (act === "band-body") {
+      this.actions.bandTools?.toggleBody();
+    } else if (act === "band-link") {
+      this.actions.bandTools?.toggleLink();
+    } else if (act === "band-date") {
+      this.actions.bandTools?.date();
+    } else if (act === "band-page-number") {
+      this.actions.bandTools?.field("PAGE");
     } else if (act === "insert-row") {
       this.actions.insertTableRow();
     } else if (act === "delete-row") {
@@ -1426,7 +1473,23 @@ export class Ribbon {
   }
 
   private onChange = (event: Event): void => {
-    const select = event.target as HTMLSelectElement;
+    const select = event.target as HTMLInputElement | HTMLSelectElement;
+    const distance = select.dataset.bandDistance;
+    if (distance === "header" || distance === "footer") {
+      const before = select.value;
+      select.blur();
+      if (before.trim()) this.actions.bandTools?.distance(distance, cmToPx(Number(before)));
+      this.sync();
+      return;
+    }
+    if (select.hasAttribute("data-band-field")) {
+      const field = select.value;
+      select.value = "";
+      select.blur();
+      if (field === "PAGE" || field === "NUMPAGES" || field === "SECTIONPAGES") this.actions.bandTools?.field(field);
+      this.sync();
+      return;
+    }
     const dimension = select.dataset.tableDimension;
     if (dimension === "width" || dimension === "height") {
       const value = Number(select.value);
@@ -1477,6 +1540,29 @@ export class Ribbon {
     this.el.querySelectorAll<HTMLElement>("[data-page]").forEach((panel) => {
       panel.hidden = panel.dataset.page !== page;
     });
+  }
+
+  private syncBandTools(state: NonNullable<RibbonState["band"]>): void {
+    const panel = this.el.querySelector<HTMLElement>("[data-page=band]")!;
+    const disabled = {
+      "edit-header": state.slot === "header",
+      "edit-footer": state.slot === "footer",
+      "band-previous": !state.previous,
+      "band-next": !state.next,
+      "band-link": !state.linkAvailable,
+    };
+    for (const [action, disabledValue] of Object.entries(disabled)) {
+      panel.querySelector<HTMLButtonElement>('[data-act="' + action + '"]')!.disabled = disabledValue;
+    }
+    for (const [action, checked] of Object.entries({ "band-body": state.showBody, "band-link": state.linked })) {
+      const button = panel.querySelector<HTMLButtonElement>('[data-act="' + action + '"]')!;
+      button.classList.toggle("is-on", checked);
+      button.setAttribute("aria-pressed", String(checked));
+    }
+    for (const slot of ["header", "footer"] as const) {
+      const input = panel.querySelector<HTMLInputElement>('[data-band-distance="' + slot + '"]')!;
+      if (document.activeElement !== input) input.value = cmText(slot === "header" ? state.headerDistance : state.footerDistance);
+    }
   }
 
   private syncReview(hasDoc: boolean): void {
@@ -1617,7 +1703,10 @@ export class Ribbon {
   }
 
   private toggle(act: string, on: boolean): void {
-    this.el.querySelector(`[data-act="${act}"]`)?.classList.toggle("is-on", on);
+    this.el.querySelectorAll('[data-act="' + act + '"]').forEach((button) => {
+      button.classList.toggle("is-on", on);
+      if (button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", String(on));
+    });
   }
 
   private setDisabled(act: string, disabled: boolean): void {
@@ -2016,6 +2105,7 @@ export class Ribbon {
           <button type="button" data-tab="view">视图</button>
           <button type="button" data-tab="table" hidden>表格布局</button>
           <button type="button" data-tab="picture" hidden>图片工具</button>
+          <button type="button" data-tab="band" hidden>页眉页脚</button>
         </div>
         <div class="ho-word-qat">
           <button type="button" data-act="undo" title="撤销 (Ctrl+Z)">撤销</button>
@@ -2023,6 +2113,12 @@ export class Ribbon {
           <span class="ho-word-qat-split"></span>
           <button type="button" data-act="new" title="新建">新建</button>
           <button type="button" data-act="open" title="打开">打开</button>
+          <div class="ho-word-drop ho-word-demo-drop">
+            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}">示例${RibbonIcons.chevronDown}</button>
+            <nav class="ho-word-outline-menu ho-word-demo-menu" id="ho-word-demo-menu-${this.galleryId}" aria-label="在新标签页打开示例">
+              ${DEMO_DOCUMENTS.map(({ id, title }) => `<a href="?demo=${id}" target="_blank" rel="noopener">${title}</a>`).join("")}
+            </nav>
+          </div>
           <button type="button" data-act="save" title="保存">保存</button>
           <span class="ho-word-qat-split"></span>
           <button type="button" data-act="print" title="打印 (Ctrl+P)">打印</button>
@@ -2031,7 +2127,7 @@ export class Ribbon {
         <div class="ho-word-caption" data-caption>空文档</div>
       </div>
       <div class="ho-word-ribbon-page" data-page="home">
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="剪贴板">
           <div class="ho-word-group-body ho-word-clip">
             <button type="button" class="ho-word-big" data-act="paste" title="粘贴 (Ctrl+V)">${RibbonIcons.paste}<span>粘贴</span></button>
             <div class="ho-word-stack">
@@ -2040,9 +2136,8 @@ export class Ribbon {
               <button type="button" data-act="format-painter" title="格式刷：单击刷一次，双击连续刷 (Ctrl+Shift+C / Ctrl+Shift+V)">${RibbonIcons.formatPainter}<span>格式刷</span></button>
             </div>
           </div>
-          <span>剪贴板</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="字体">
           <div class="ho-word-group-body ho-word-font">
             <div class="ho-word-row">
               <select data-select="font" title="字体">${fontSelectMarkup()}</select>
@@ -2075,9 +2170,8 @@ export class Ribbon {
               <button type="button" data-act="enclosed" title="带圈字符">${RibbonIcons.enclosedChar}</button>
             </div>
           </div>
-          <span>字体</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="段落">
           <div class="ho-word-group-body ho-word-para">
             <div class="ho-word-row">
               ${this.bulletMarkup()}
@@ -2122,85 +2216,106 @@ export class Ribbon {
               ${this.borders.markup()}
             </div>
           </div>
-          <span>段落</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="样式">
           <div class="ho-word-group-body">${styleGalleryMarkup(`ho-word-style-gallery-${this.galleryId}`)}</div>
-          <span>样式</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="编辑">
           <div class="ho-word-group-body ho-word-edit">
             <button type="button" data-act="find-open" title="查找 (Ctrl+F)">${RibbonIcons.find}<span>查找</span></button>
             <button type="button" data-act="find-replace" title="替换 (Ctrl+H)">${RibbonIcons.replace}<span>替换</span></button>
             <button type="button" data-act="selection-pane" title="选择窗格">${RibbonIcons.selectionPane}<span>选择窗格</span></button>
           </div>
-          <span>编辑</span>
         </section>
       </div>
       <div class="ho-word-ribbon-page" data-page="insert" hidden>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="页面">
           <div class="ho-word-group-body ho-word-insert">
             ${coverGalleryMarkup(`ho-word-cover-gallery-${this.galleryId}`)}
             <button type="button" class="ho-word-big" data-act="insert-blank-page" title="在光标处插入一页空白">${RibbonIcons.blankPage}<span>空白页</span></button>
             <button type="button" class="ho-word-big" data-act="insert-page-break" title="从这里另起一页">${RibbonIcons.pageBreak}<span>分页符</span></button>
           </div>
-          <span>页面</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="表格">
           <div class="ho-word-group-body ho-word-insert">
             ${tableGridMarkup()}
           </div>
-          <span>表格</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="插图">
           <div class="ho-word-group-body ho-word-insert">
             <button type="button" class="ho-word-big" data-act="insert-picture" title="插入图片">${RibbonIcons.picture}<span>图片</span></button>
           </div>
-          <span>插图</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="链接">
           <div class="ho-word-group-body ho-word-insert">
             ${this.linkMarkup()}
           </div>
-          <span>链接</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="批注">
           <div class="ho-word-group-body ho-word-insert">
             <button type="button" class="ho-word-big" data-act="new-comment" title="新建批注">${RibbonIcons.comment}<span>批注</span></button>
           </div>
-          <span>批注</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="页眉和页脚">
           <div class="ho-word-group-body ho-word-insert">
             ${this.headerMarkup()}
             <button type="button" class="ho-word-big" data-act="edit-footer" title="编辑页脚">${RibbonIcons.footer}<span>页脚</span></button>
             <button type="button" class="ho-word-big" data-act="page-number" title="在页眉或页脚插入页码">${RibbonIcons.pageNumber}<span>页码</span></button>
           </div>
-          <span>页眉和页脚</span>
         </section>
-        <section class="ho-word-group">
+        <section class="ho-word-group" role="group" aria-label="文本">
           <div class="ho-word-group-body ho-word-insert">${this.textBoxMarkup()}</div>
-          <span>文本</span>
         </section>
       </div>
       ${referenceMarkup()}
       ${reviewMarkup()}
       ${viewMarkup()}
       ${wordCountMarkup()}
+      <div class="ho-word-ribbon-page ho-word-band-page" data-page="band" hidden>
+        <section class="ho-word-group ho-word-band-group" aria-label="页眉页脚导航">
+          <button type="button" data-act="edit-header">转至页眉</button>
+          <button type="button" data-act="edit-footer">转至页脚</button>
+          <button type="button" data-act="band-previous">上一节</button>
+          <button type="button" data-act="band-next">下一节</button>
+        </section>
+        <section class="ho-word-group ho-word-band-group" aria-label="插入页眉页脚内容">
+          <button type="button" data-act="band-page-number">页码</button>
+          <button type="button" data-act="band-date">日期和时间</button>
+          <button type="button" data-act="insert-picture">图片</button>
+          <select data-band-field aria-label="插入域">
+            <option value="">插入域</option>
+            <option value="PAGE">当前页码</option>
+            <option value="NUMPAGES">文档总页数</option>
+            <option value="SECTIONPAGES">本节总页数</option>
+          </select>
+        </section>
+        <section class="ho-word-group ho-word-band-group" aria-label="节与页面选项">
+          <button type="button" data-act="title-page" aria-pressed="false">首页不同</button>
+          <button type="button" data-act="even-odd" aria-pressed="false">奇偶页不同</button>
+          <button type="button" data-act="band-link" aria-pressed="false">链接到上一节</button>
+          <button type="button" data-act="band-body" aria-pressed="true">显示正文</button>
+        </section>
+        <section class="ho-word-group ho-word-band-distances" aria-label="页眉页脚位置">
+          <label>页眉距顶端 <input data-band-distance="header" type="number" min="0" step="0.05"> 厘米</label>
+          <label>页脚距底端 <input data-band-distance="footer" type="number" min="0" step="0.05"> 厘米</label>
+        </section>
+        <section class="ho-word-band-close">
+          <button type="button" data-act="band-close" title="退出页眉页脚编辑 (Esc)">关闭页眉页脚</button>
+        </section>
+      </div>
       <div class="ho-word-ribbon-page ho-picture-page" data-page="picture" hidden>
         ${textBoxToolsMarkup()}
         ${pictureAdjustmentMarkup()}
         ${pictureStylesMarkup()}
-        <section class="ho-word-group ho-picture-group">
+        <section class="ho-word-group ho-picture-group" role="group" aria-label="排列">
           <div class="ho-word-group-body ho-word-insert ho-picture-position-tools">
             ${this.picturePlaceMarkup()}
             ${this.pictureWrapMarkup()}
             ${this.pictureArrangeMarkup()}
             <button type="button" class="ho-word-big" data-act="selection-pane" title="选择窗格">${RibbonIcons.selectionPane}<span>选择窗格</span></button>
           </div>
-          <span>排列</span>
         </section>
-        <section class="ho-word-group ho-picture-group">
+        <section class="ho-word-group ho-picture-group" role="group" aria-label="大小">
           <div class="ho-word-group-body">
             ${pictureCropMarkup()}
             <div class="ho-word-picture-size">
@@ -2209,7 +2324,6 @@ export class Ribbon {
               <label class="ho-word-picture-lock"><input type="checkbox" data-picture-lock checked />锁定纵横比</label>
             </div>
           </div>
-          <span>大小</span>
         </section>
       </div>
       <div class="ho-picture-feedback" data-picture-feedback role="status" hidden></div>

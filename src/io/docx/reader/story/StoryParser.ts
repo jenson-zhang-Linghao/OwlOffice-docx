@@ -41,8 +41,9 @@ export class StoryParser {
     return document;
   }
 
-  parseChildren(parent: Element, ctx: ParseContext, target: Document, cover?: CoverTemplateId): void {
+  parseChildren(parent: Element, ctx: ParseContext, target: Document, cover?: CoverTemplateId, redundantBreak?: Element): void {
     for (const child of markupChildren(parent)) {
+      if (child === redundantBreak) continue;
       if (matchesName(child, "w:p")) {
         const paragraph = this.paragraphs.parse(child, ctx);
         paragraph.coverTemplate = cover;
@@ -68,11 +69,30 @@ export class StoryParser {
           }
           const id = tag.startsWith(COVER_TAG_PREFIX) ? tag.slice(COVER_TAG_PREFIX.length) : "";
           const frontCover = target.kind === "body" && !target.paragraphs.head && isCoverTemplate(id) ? id : undefined;
-          this.parseChildren(content, ctx, target, cover ?? frontCover);
+          const duplicate = target.kind === "body" ? coverBreakFollowedBySection(child, content) : undefined;
+          this.parseChildren(content, ctx, target, cover ?? frontCover, duplicate);
         }
       }
     }
   }
+}
+
+function coverBreakFollowedBySection(control: Element, content: Element): Element | undefined {
+  const part = first(first(control, "w:sdtPr"), "w:docPartObj");
+  if (attr(first(part, "w:docPartGallery"), "w:val")?.toLowerCase() !== "cover pages") return;
+  const paragraph = content.lastElementChild;
+  if (!paragraph || !matchesName(paragraph, "w:p")) return;
+  const runs = Array.from(paragraph.children).filter((node) => !matchesName(node, "w:pPr"));
+  const run = runs[0];
+  if (runs.length !== 1 || !matchesName(run, "w:r") || run.children.length !== 1 ||
+      attr(first(run, "w:br"), "w:type") !== "page") return;
+
+  const next = control.nextElementSibling;
+  if (!next || !matchesName(next, "w:p") || next.children.length !== 1) return;
+  const section = first(first(next, "w:pPr"), "w:sectPr");
+  const type = attr(first(section, "w:type"), "w:val");
+  // The empty section end supplies the same page transition as the cover's final break.
+  return section && (!type || type === "nextPage") ? paragraph : undefined;
 }
 
 function isCoverBreak(content: Element): boolean {

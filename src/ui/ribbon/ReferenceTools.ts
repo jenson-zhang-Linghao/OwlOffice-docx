@@ -11,7 +11,7 @@ type FormMode = "citation" | "footnote" | "endnote" | "caption" | "cross" | "not
 
 export function referenceMarkup(): string {
   return `<div class="ho-word-ribbon-page ho-word-reference-page" data-page="references" hidden>
-    <section class="ho-word-group">
+    <section class="ho-word-group" role="group" aria-label="目录">
       <div class="ho-word-group-body">
         ${button("toc", "目录", RibbonIcons.wordCount)}
         <div class="ho-word-stack">
@@ -21,9 +21,9 @@ export function referenceMarkup(): string {
           </select>
           ${button("update-toc", "更新目录")}
         </div>
-      </div><span>目录</span>
+      </div>
     </section>
-    <section class="ho-word-group">
+    <section class="ho-word-group" role="group" aria-label="脚注与尾注">
       <div class="ho-word-group-body">
         ${button("footnote", "插入脚注", RibbonIcons.pageNumber)}
         ${button("endnote", "插入尾注", RibbonIcons.footer)}
@@ -31,25 +31,25 @@ export function referenceMarkup(): string {
           ${button("next-note", "下一条脚注")}
           ${button("notes", "显示备注")}
         </div>
-      </div><span>脚注与尾注</span>
+      </div>
     </section>
-    <section class="ho-word-group">
+    <section class="ho-word-group" role="group" aria-label="引文与书目">
       <div class="ho-word-group-body">
         ${button("citation", "插入引文", RibbonIcons.newComment)}
         <div class="ho-word-stack">
           <select data-reference-style aria-label="引文样式"><option value="APA">APA</option><option value="MLA">MLA</option></select>
           ${button("bibliography", "插入书目")}
         </div>
-      </div><span>引文与书目</span>
+      </div>
     </section>
-    <section class="ho-word-group">
+    <section class="ho-word-group" role="group" aria-label="题注">
       <div class="ho-word-group-body">
         ${button("caption", "插入题注", RibbonIcons.picture)}
         <div class="ho-word-stack">
           ${button("figures", "插入图表目录")}
           ${button("cross", "交叉引用")}
         </div>
-      </div><span>题注</span>
+      </div>
     </section>
     <span class="ho-word-reference-status" data-reference-status role="status"></span>
   </div>`;

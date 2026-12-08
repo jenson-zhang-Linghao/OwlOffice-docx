@@ -25,11 +25,10 @@ export const REVIEW_STATS = Object.keys(STATS_LABELS) as (keyof ReviewStats)[];
 export function reviewMarkup(): string {
   return `
     <div class="ho-word-ribbon-page ho-word-review-page" data-page="review" hidden>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="校对">
         <div class="ho-word-group-body">${button("word-count", "字数统计", RibbonIcons.wordCount)}</div>
-        <span>校对</span>
       </section>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="批注">
         <div class="ho-word-group-body">
           ${button("new-comment", "新建批注", RibbonIcons.newComment)}
           ${button("delete-comment", "删除批注", RibbonIcons.deleteComment)}
@@ -37,9 +36,8 @@ export function reviewMarkup(): string {
           ${button("next-comment", "下一条批注", RibbonIcons.nextReview)}
           ${button("show-comments", "显示批注", RibbonIcons.comment, true)}
         </div>
-        <span>批注</span>
       </section>
-      <section class="ho-word-group">
+      <section class="ho-word-group" role="group" aria-label="修订">
         <div class="ho-word-group-body">
           ${button("track-revisions", "修订", RibbonIcons.trackRevisions, true)}
           ${button("previous-revision", "上一条修订", RibbonIcons.previousReview)}
@@ -47,7 +45,6 @@ export function reviewMarkup(): string {
           ${button("accept-revision", "接受修订", RibbonIcons.acceptReview)}
           ${button("reject-revision", "拒绝修订", RibbonIcons.rejectReview)}
         </div>
-        <span>修订</span>
       </section>
     </div>`;
 }

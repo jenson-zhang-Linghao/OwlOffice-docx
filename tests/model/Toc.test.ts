@@ -7,6 +7,9 @@ import { assignTocPages, isTocStart, outlineLevelOf, syncToc, tocPageRight } fro
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
+import { StoryLayout } from "../../src/layout/StoryLayout";
+import { FallbackMeasurer } from "../../src/layout/measure/FallbackMeasurer";
+import { WordStreamBuilder } from "../../src/model/flatten/WordStreamBuilder";
 
 function heading(document: Document, level: number, text: string): Paragraph {
   const paragraph = new Paragraph(document.nextParagraphId());
@@ -127,6 +130,57 @@ describe("目录", () => {
     expect(items[2].toc?.role).toBe("end");
     expect(outlineLevelOf(items[3], document.styles)).toBe(1);
     expect(items[4].attrs.outlineLevel).toBe(2);
+  });
+
+  it("带页码制表位的目录条目对齐，目录中有部分书签缺失时整组保留已保存的页码", async () => {
+    const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const styles = '<w:styles xmlns:w="' + ns + '"><w:style w:type="paragraph" w:styleId="TOC1">' +
+      '<w:name w:val="toc 1"/><w:pPr><w:jc w:val="center"/><w:tabs>' +
+      '<w:tab w:val="right" w:pos="3450" w:leader="dot"/></w:tabs></w:pPr></w:style></w:styles>';
+    const entry = (title: string, bookmark: string, page: string) =>
+      '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:hyperlink w:anchor="' + bookmark + '">' +
+      '<w:r><w:t>' + title + '</w:t></w:r><w:r><w:tab/></w:r>' +
+      '<w:fldSimple w:instr="PAGEREF ' + bookmark + '"><w:r><w:t>' + page +
+      '</w:t></w:r></w:fldSimple></w:hyperlink></w:p>';
+    const documentXml = '<w:document xmlns:w="' + ns + '"><w:body><w:p>' +
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>' +
+      entry("短标题", "_TocMissing", "16") +
+      entry("这是一条需要折行的测试目录标题用来验证起始位置与页码没有重叠", "_TocFound", "28") +
+      '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' +
+      '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:bookmarkStart w:id="1" w:name="_TocFound"/>' +
+      '<w:r><w:t>有书签的目录目标</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:sectPr/>' +
+      '</w:body></w:document>';
+    const reader = new DocxReader();
+    const document = reader.readPackage(DocxPackage.fromParts({ texts: { "word/styles.xml": styles, "word/document.xml": documentXml } }));
+    const entries = document.paragraphs.toArray().filter((paragraph) => paragraph.toc?.role === "entry");
+    const constraints = { contentWidth: 240, contentHeight: 600, measurer: new FallbackMeasurer() };
+    const layout = () => {
+      new WordStreamBuilder().buildStoryOnly(document);
+      return new StoryLayout().layout(document, constraints);
+    };
+
+    layout();
+    expect(entries.map((paragraph) => paragraph.toc?.pageText)).toEqual(["16", "28"]);
+    expect(entries[1].toc?.targetId).toBeGreaterThan(0);
+    expect(entries[1].lines.length).toBeGreaterThan(1);
+    for (const paragraph of entries) {
+      expect(paragraph.attrs.textAlign).toBe("center");
+      for (const line of paragraph.lines) {
+        expect(line.startNode?.data.left).toBeCloseTo(line.leftBlankWidth);
+        expect(line.leftBlankWidth + line.totalCharWidth).toBeLessThan(tocPageRight(paragraph, 240));
+      }
+    }
+
+    const reopened = await reader.read(await new DocxWriter().write(document));
+    const saved = reopened.paragraphs.toArray().filter((paragraph) => paragraph.toc?.role === "entry");
+    expect(saved.map((paragraph) => paragraph.toc?.pageText)).toEqual(["16", "28"]);
+    expect(saved[0].attrs.tabs).toEqual(entries[0].attrs.tabs);
+
+    syncToc(document, null);
+    layout();
+    const refreshed = document.paragraphs.toArray().filter((paragraph) => paragraph.toc?.role === "entry");
+    expect(refreshed.map((paragraph) => paragraph.toc?.pageText)).toEqual(["1"]);
   });
 
   it("TOC 域从首条开始时保留标题、条目样式和分节页码，保存后仍可更新", async () => {

@@ -1,56 +1,33 @@
-import type { PageLabel } from "../model/document/PageLabel";
 import type { Document } from "../model/document/Document";
 import type { HeaderFooterType } from "../model/document/DocumentKind";
-import type { Draw } from "../render/canvas/Draw";
-import { StoryEditor, type PageOrigin } from "./StoryEditor";
+import type { StoryEditor } from "./StoryEditor";
 
 /** 同一槽位（页眉或页脚）下 first / even / default 各一份编辑器。 */
 export class BandEditors {
   private readonly editors = new Map<HeaderFooterType, StoryEditor>();
 
-  constructor(private readonly create: () => StoryEditor) {}
+  constructor(private readonly resolve: (document: Document) => StoryEditor) {}
 
   load(docs: Map<HeaderFooterType, Document>): void {
     this.dispose();
-    for (const [type, document] of docs) {
-      const editor = this.create();
-      editor.attach().load(document).flush();
-      this.editors.set(type, editor);
-    }
+    for (const [type, document] of docs) this.editors.set(type, this.resolve(document));
   }
 
   editor(type: HeaderFooterType): StoryEditor | undefined {
     return this.editors.get(type);
   }
 
-  open(type: HeaderFooterType, document: Document): StoryEditor {
-    const existing = this.editors.get(type);
-    if (existing) {
-      return existing;
-    }
-    const editor = this.create();
-    editor.attach().load(document).flush();
-    this.editors.set(type, editor);
-    return editor;
-  }
-
   asRecord(): Partial<Record<HeaderFooterType, StoryEditor>> {
     return Object.fromEntries(this.editors);
   }
 
-  maxExtent(): number {
-    let max = 0;
-    for (const editor of this.editors.values()) {
-      const last = editor.lines.at(-1);
-      if (last) {
-        max = Math.max(max, last.top + last.height);
-      }
-    }
-    return max;
+  extent(type: HeaderFooterType): number {
+    const last = this.editor(type)?.lines.at(-1);
+    return last ? last.top + last.height : 0;
   }
 
-  paintPage(origin: PageOrigin, type: HeaderFooterType, label: PageLabel, draw?: Draw): void {
-    this.editor(type)?.paintOnPages([origin], [label], draw);
+  maxExtent(first = true, even = true): number {
+    return Math.max(this.extent("default"), first ? this.extent("first") : 0, even ? this.extent("even") : 0);
   }
 
   dispose(): void {

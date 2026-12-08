@@ -1,16 +1,17 @@
 import { BandEditors } from "../../editor/BandEditors";
+import { sectionGridPitch } from "../../layout/line/FontGrid";
 import { BodyEditor } from "../../editor/BodyEditor";
 import { FooterEditor } from "../../editor/FooterEditor";
 import { HeaderEditor } from "../../editor/HeaderEditor";
 import { EditorEvents } from "../../editor/types/EditorEvents";
-import { HeaderFooterCommand } from "../../edit/HeaderFooterCommand";
+import { BAND_DEFAULT_DISTANCE, bandInheritance, hasBandSource, HeaderFooterCommand, type BandSlot, type BandTarget } from "../../edit/HeaderFooterCommand";
 import { HeaderFooterResolver } from "../../layout/page/HeaderFooterResolver";
 import { Block } from "../../model/block/Block";
 import { Paragraph } from "../../model/block/Paragraph";
 import { Document } from "../../model/document/Document";
 import type { CoverTemplateId } from "../../model/document/CoverPage";
 import type { HeaderFooterType } from "../../model/document/DocumentKind";
-import { formatPageNumber, labelPages, type PageLabel } from "../../model/document/PageLabel";
+import { fieldValues, formatPageNumber, labelPages, type PageLabel, type PageNumberField } from "../../model/document/PageLabel";
 import { Section } from "../../model/document/Section";
 import { WordStreamBuilder } from "../../model/flatten/WordStreamBuilder";
 import type { Drawing } from "../../model/inline/Drawing";
@@ -237,6 +238,9 @@ export class Workspace {
   private headerBands: BandEditors[] = [];
   private footerBands: BandEditors[] = [];
   private pageLabels: PageLabel[] = [];
+  private bandEdit?: { slot: BandSlot; sectionIndex: number; pageInSection: number };
+  private bandReturn?: CaretPos;
+  private bandBodyVisible = true;
   private readonly stopImages: () => void;
 
   constructor(host: HTMLElement, pageSetup = PageSetup.a4()) {
@@ -433,7 +437,7 @@ export class Workspace {
       zoom: () => this.viewport.zoom || 1,
       guideAt: (x, y, slop) => {
         const ctx = this.hitContext();
-        return this.hit.tableHandleAt(x, y, ctx) ? null : this.hit.tableGuide(x, y, ctx, slop);
+        return this.bandEdit || this.hit.tableHandleAt(x, y, ctx) ? null : this.hit.tableGuide(x, y, ctx, slop);
       },
       previewColumns: (guide, widths, indent, adjustIndent) => {
         applyColumnWidths(guide.table, widths, adjustIndent ? indent : undefined);
@@ -500,6 +504,8 @@ export class Workspace {
     this.pictureTransform.cancel();
     this.textBoxDraw.cancel();
     this.tableDraw.cancel();
+    this.bandEdit = undefined;
+    this.bandReturn = undefined;
     this.body?.dispose();
     this.disposeBands();
     this.selection.clear();
@@ -519,10 +525,9 @@ export class Workspace {
     this.applyPageSetup(document);
 
     const shared = { draw: this.draw, viewport: this.viewport, pageSetup: this.pageSetup };
-    this.mountBands(document);
-    this.syncBandExtents();
-
     this.body = new BodyEditor(shared);
+    this.mountBands(document);
+    this.syncBandExtents(document);
     this.body.attach().load(document).flush();
     this.commentMargin.reset(document);
     this.syncShowMarks();
@@ -547,9 +552,12 @@ export class Workspace {
       return;
     }
     this.disposeBands();
+    const beforeTop = this.pageSetup.contentTop();
+    const beforeBottom = this.pageSetup.contentBottom();
     this.mountBands(document);
     this.commentMargin.invalidate();
-    if (this.syncBandExtents()) {
+    this.syncBandExtents();
+    if (beforeTop !== this.pageSetup.contentTop() || beforeBottom !== this.pageSetup.contentBottom()) {
       this.relayout.layoutStory({ slot: "body" });
     } else {
       this.refreshPageLabels();
@@ -790,6 +798,11 @@ export class Workspace {
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.ruler.cancelDrag()) {
       event.preventDefault();
+      return;
+    }
+    if (event.key === "Escape" && this.bandEdit && !event.defaultPrevented && !document.querySelector("dialog[open], .ho-word-drop.is-open")) {
+      event.preventDefault();
+      this.closeBand();
       return;
     }
     if (event.key === "Escape" && this.focusMode && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
@@ -1490,10 +1503,9 @@ export class Workspace {
   }
 
   insertPageNumber(): void {
-    if (!this.body?.document) {
-      return;
-    }
-    this.history.do(new HeaderFooterCommand(this, "page"));
+    if (!this.body?.document) return;
+    if (this.bandEdit) this.insertBandField("PAGE");
+    else this.history.do(new HeaderFooterCommand(this, "page"));
   }
 
   insertTable(rows = 3, cols = 3): void {
@@ -1507,17 +1519,75 @@ export class Workspace {
   }
 
   editHeader(): void {
-    if (!this.body?.document) {
-      return;
-    }
-    this.history.do(new HeaderFooterCommand(this, "header"));
+    this.openBand("header", this.activeBandPage() ?? this.pageForBandEntry());
   }
 
   editFooter(): void {
-    if (!this.body?.document) {
-      return;
-    }
-    this.history.do(new HeaderFooterCommand(this, "footer"));
+    this.openBand("footer", this.activeBandPage() ?? this.pageForBandEntry());
+  }
+
+  moveBand(direction: -1 | 1): void {
+    const edit = this.bandEdit;
+    if (!edit) return;
+    const page = this.adjacentBandPage(direction);
+    if (page >= 0) this.openBand(edit.slot, page);
+  }
+
+  closeBand(point?: { x: number; y: number }): void {
+    if (!this.bandEdit) return;
+    const returnCaret = this.bandReturn;
+    const page = this.activeBandPage();
+    this.bandEdit = undefined;
+    this.bandReturn = undefined;
+    const origin = page == null ? undefined : this.pageOrigins()[page];
+    const target = point ?? (origin && {
+      x: origin.x + this.pageSetup.contentLeft(),
+      y: origin.y + (this.pageSetup.contentTop() + this.pageSetup.contentBottom()) / 2,
+    });
+    const ctx = this.hitContext();
+    const hit = target && this.hit.hit(target.x, target.y, ctx);
+    const click = hit && this.flowOwner(hit)?.story.slot === "body" ? hit : undefined;
+    const previous = !point && returnCaret ? this.hit.caretBox(returnCaret, ctx) : undefined;
+    const caret = previous && (!origin || this.pageAtWorld(previous.y) === page) ? returnCaret : click;
+    if (caret) this.selection.collapse(caret);
+    else this.placeCaret();
+    this.input.clearPending();
+    this.input.resetColumn();
+    this.onSelectionChange(true);
+  }
+
+  toggleBandBody(): void {
+    if (!this.bandEdit) return;
+    this.bandBodyVisible = !this.bandBodyVisible;
+    this.paint();
+    this.notifyUi();
+  }
+
+  toggleBandLink(): void {
+    const target = this.bandTarget();
+    if (!target || target.sectionIndex === 0) return;
+    this.history.do(new HeaderFooterCommand(this, { kind: "link" }, target));
+  }
+
+  setBandDistance(slot: BandSlot, pixels: number): void {
+    const target = this.bandTarget();
+    if (!target || !Number.isFinite(pixels) || pixels < 0 || pixels >= this.pageSetup.height / 2) return;
+    if (Math.abs(this.bandDistance(slot, target.sectionIndex) - pixels) < 1 / 15) return;
+    this.history.do(new HeaderFooterCommand(this, { kind: "distance", pixels }, { ...target, slot }));
+  }
+
+  insertBandDate(): void {
+    if (!this.bandEdit) return;
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(new Date());
+    this.history.do(new InsertCommand(this, date));
+  }
+
+  insertBandField(field: PageNumberField): void {
+    const page = this.activeBandPage();
+    const caret = this.selection.primaryRange()?.normalized().end ?? this.selection.caret();
+    if (page == null || !caret?.node) return;
+    const text = fieldValues(this.labelAt(page))[field];
+    this.history.do(new InsertReferenceField(this, caret, text, field, field));
   }
 
   insertPageBreak(): void {
@@ -2029,14 +2099,14 @@ export class Workspace {
     if (!this.body?.document) {
       return;
     }
-    this.history.do(new HeaderFooterCommand(this, "title"));
+    this.history.do(new HeaderFooterCommand(this, "title", this.bandTarget(), this.bandEdit?.pageInSection));
   }
 
   toggleEvenOdd(): void {
     if (!this.body?.document) {
       return;
     }
-    this.history.do(new HeaderFooterCommand(this, "even"));
+    this.history.do(new HeaderFooterCommand(this, "even", this.bandTarget(), this.bandEdit?.pageInSection));
   }
 
   formatState(caption: string): RibbonState {
@@ -2127,6 +2197,7 @@ export class Workspace {
           : undefined,
       titlePg: this.currentSection()?.titlePg ?? false,
       evenAndOdd: this.body?.document?.evenAndOddHeaders ?? false,
+      band: this.bandControls(),
       formatPainter: this.formatPainterMode,
       zoom: this.viewport.zoom || 1,
     };
@@ -2143,38 +2214,97 @@ export class Workspace {
   }
 
   private onDoubleClick = (event: MouseEvent): void => {
-    if (this.formatPainterMode !== "off") {
-      return;
+    if (this.formatPainterMode !== "off" || !this.body?.document) return;
+    const point = this.clientToWorld(event.clientX, event.clientY);
+    const band = this.hit.locateBand(point.x, point.y, this.hitContext());
+    if (band) {
+      event.preventDefault();
+      this.openBand(band.slot, band.pageIndex, point);
+    } else if (this.bandEdit) {
+      const origin = this.pageOrigins()[this.pageAtWorld(point.y)];
+      if (origin && point.x >= origin.x && point.x <= origin.x + this.pageSetup.width &&
+        point.y >= origin.y + this.pageSetup.contentTop() && point.y <= origin.y + this.pageSetup.contentBottom()) {
+        event.preventDefault();
+        this.closeBand(point);
+      }
     }
-    const rect = this.root.getBoundingClientRect();
-    const world = this.viewport.cssToWorld(event.clientX - rect.left, event.clientY - rect.top);
-    const band = this.hit.locateBand(world.x, world.y, this.hitContext());
-    if (!band || !this.body?.document) {
-      return;
-    }
-    const info = this.bandAt(band.slot, band.pageIndex);
-    const editors = this.editorsFor(band.slot, info.sectionIndex);
-    let editor = editors.editor(info.type);
-    if (!editor) {
-      const section = this.ensureSection(info.sectionIndex);
-      const story = new Document();
-      story.kind = band.slot;
-      const paragraph = new Paragraph(1);
-      paragraph.addBlock(new Block());
-      story.addParagraph(paragraph);
-      new WordStreamBuilder().buildStoryOnly(story);
-      const map = band.slot === "header" ? section.headers : section.footers;
-      map.set(info.type, story);
-      editor = editors.open(info.type, story);
-    }
-    const head = editor.document?.words.head;
-    if (!head) {
-      return;
-    }
-    this.selection.collapse(new CaretPos({ slot: band.slot, kind: info.type, sectionIndex: info.sectionIndex }, head, false));
-    this.input.focus();
-    this.onSelectionChange();
   };
+
+  private openBand(slot: BandSlot, page: number, point?: { x: number; y: number }): void {
+    const document = this.body?.document;
+    if (!document || page < 0 || page >= this.pageCount) return;
+    if (!this.bandEdit) this.bandReturn = this.selection.caret() ?? undefined;
+    const label = this.labelAt(page);
+    this.bandEdit = { slot, sectionIndex: label.sectionIndex, pageInSection: label.pageInSection };
+    this.pictureFocus = null;
+    this.input.resetColumn();
+    this.input.clearPending();
+    const target = this.bandTarget();
+    if (target && !hasBandSource(document, target)) this.history.do(new HeaderFooterCommand(this, slot, target));
+    const active = this.activeBandPage() ?? page;
+    const info = this.bandAt(slot, active);
+    const head = info.editor?.document?.words.head;
+    const hit = point && active === page ? this.hit.hit(point.x, point.y, this.hitContext()) : null;
+    if (hit || head) this.selection.collapse(hit ?? new CaretPos({ slot, kind: info.type, sectionIndex: info.sectionIndex }, head ?? null, false));
+    this.onSelectionChange(true);
+  }
+
+  private pageAtWorld(y: number): number {
+    return Math.max(0, Math.min(this.pageCount - 1, Math.floor((y - TOP_PAD) / (this.pageSetup.height + this.pageSetup.pageGap))));
+  }
+
+  private pageForBandEntry(): number {
+    const caret = this.caretWorld();
+    return this.pageAtWorld(caret?.y ?? (this.root.scrollTop + this.root.clientHeight / 2) / (this.viewport.zoom || 1));
+  }
+
+  private activeBandPage(): number | undefined {
+    const edit = this.bandEdit;
+    if (!edit) return undefined;
+    const index = this.pageLabels.findIndex((label) => label.sectionIndex === edit.sectionIndex && label.pageInSection === edit.pageInSection);
+    if (index >= 0) return index;
+    const first = this.pageLabels.findIndex((label) => label.sectionIndex === edit.sectionIndex);
+    return first < 0 ? undefined : first;
+  }
+
+  private bandTarget(): BandTarget | undefined {
+    const edit = this.bandEdit;
+    const page = this.activeBandPage();
+    if (!edit || page == null) return undefined;
+    return { slot: edit.slot, sectionIndex: edit.sectionIndex, type: this.bandAt(edit.slot, page).type };
+  }
+
+  private adjacentBandPage(direction: -1 | 1): number {
+    const section = this.bandEdit?.sectionIndex;
+    if (section == null) return -1;
+    if (direction > 0) return this.pageLabels.findIndex((label) => label.sectionIndex > section);
+    for (let index = this.pageLabels.length - 1; index >= 0; index -= 1) {
+      const previous = this.pageLabels[index].sectionIndex;
+      if (previous < section) return this.pageLabels.findIndex((label) => label.sectionIndex === previous);
+    }
+    return -1;
+  }
+
+  activeBandFocus(): StoryRef | undefined {
+    const target = this.bandTarget();
+    return target && { slot: target.slot, kind: target.type, sectionIndex: target.sectionIndex };
+  }
+
+  private bandControls(): RibbonState["band"] {
+    const target = this.bandTarget();
+    if (!target) return undefined;
+    const { slot, sectionIndex, type } = target;
+    const section = this.body?.document?.sections[sectionIndex];
+    return {
+      slot, showBody: this.bandBodyVisible,
+      previous: this.adjacentBandPage(-1) >= 0,
+      next: this.adjacentBandPage(1) >= 0,
+      linkAvailable: !!section && sectionIndex > 0,
+      linked: !!section && sectionIndex > 0 && bandInheritance(section, slot).has(type),
+      headerDistance: this.bandDistance("header", sectionIndex),
+      footerDistance: this.bandDistance("footer", sectionIndex),
+    };
+  }
 
   tableMenuState(): { canMerge: boolean; canSplit: boolean; canDeleteRow: boolean; canDeleteCol: boolean } | null {
     const target = this.selectedTable();
@@ -2500,11 +2630,12 @@ export class Workspace {
     const first = hit.paragraph.lines[0];
     const ctx = this.hitContext();
     if (hit.story.slot === "header" || hit.story.slot === "footer") {
-      const origin = ctx.origins.find((page) => hit.y >= page.y && hit.y < page.y + ctx.pageSetup.height);
+      const page = this.pageAtWorld(hit.y);
+      const origin = ctx.origins[page];
       if (origin) {
         return {
           left: hit.x - origin.x - ctx.pageSetup.contentLeft(),
-          top: hit.y - origin.y - ctx.pageSetup.bandTop(hit.story.slot) - (first?.top ?? 0),
+          top: hit.y - origin.y - this.bandAt(hit.story.slot, page).top - (first?.top ?? 0),
         };
       }
     }
@@ -2819,7 +2950,9 @@ export class Workspace {
 
   hitClient(clientX: number, clientY: number): CaretPos | null {
     const world = this.clientToWorld(clientX, clientY);
-    return this.hit.hit(world.x, world.y, this.hitContext());
+    const position = this.hit.hit(world.x, world.y, this.hitContext());
+    if (!this.bandEdit && (position?.story.slot === "header" || position?.story.slot === "footer")) return null;
+    return position;
   }
 
   pictureAtClient(clientX: number, clientY: number): PictureBox | null {
@@ -2859,13 +2992,18 @@ export class Workspace {
       this.painter.paint(draw, pageSetup, origins[i].x, origins[i].y, i);
       if (this.showPageGrid) this.painter.paintGrid(draw, pageSetup, origins[i].x, origins[i].y);
     }
-    this.body?.paintOnPages(origins, this.pageLabels, draw, range);
+    if (!this.bandEdit || this.bandBodyVisible) {
+      this.body?.paintOnPages(origins, this.pageLabels, draw, range);
+    }
+    const editingPage = this.activeBandPage();
     for (let i = range.start; i < range.end; i += 1) {
-      const label = this.labelAt(i);
-      const header = this.bandAt("header", i);
-      const footer = this.bandAt("footer", i);
-      this.headerBands[header.sectionIndex]?.paintPage(origins[i], header.type, label);
-      this.footerBands[footer.sectionIndex]?.paintPage(origins[i], footer.type, label);
+      const origin = origins[i];
+      if (this.bandEdit && this.bandBodyVisible) {
+        draw.setFill("rgba(255, 255, 255, 0.55)");
+        draw.fillRect(origin.x, origin.y, pageSetup.width, pageSetup.height);
+      }
+      this.paintBands(draw, origin, i);
+      if (editingPage === i) this.paintBandGuides(draw, origin, i);
     }
     draw.restore();
     this.paintSelection(origins, range);
@@ -2881,9 +3019,9 @@ export class Workspace {
     this.beginWorldPaint(draw);
     const ctx = this.hitContext(origins);
     const hit = this.navigationSearch ? this.findHits[this.findIndex] : undefined;
-    this.findPainter.paint(draw, this.navigationSearch ? hit ? [hit] : [] : this.findHits, ctx);
+    if (!this.bandEdit) this.findPainter.paint(draw, this.navigationSearch ? hit ? [hit] : [] : this.findHits, ctx);
     this.selectionPainter.paint(draw, this.selection, ctx);
-    this.selectionPainter.paintTableHandles(draw, ctx);
+    if (!this.bandEdit) this.selectionPainter.paintTableHandles(draw, ctx);
     const picture = this.pictureMovePreview ?? this.selectedPicture();
     if (picture) {
       this.selectionPainter.paintPictureHandles(draw, picture);
@@ -3046,15 +3184,25 @@ export class Workspace {
     return items;
   }
 
-  syncBandExtents(): boolean {
-    const headerExtent = Math.max(0, ...this.headerBands.map((bands) => bands.maxExtent()));
-    const footerExtent = Math.max(0, ...this.footerBands.map((bands) => bands.maxExtent()));
-    if (headerExtent === this.pageSetup.headerExtent && footerExtent === this.pageSetup.footerExtent) {
-      return false;
-    }
-    this.pageSetup.headerExtent = headerExtent;
-    this.pageSetup.footerExtent = footerExtent;
-    return true;
+  syncBandExtents(document = this.body?.document): boolean {
+    const extent = (slot: BandSlot, bands: BandEditors[]) => {
+      const base = this.bandDistance(slot, 0, document);
+      return Math.max(0, ...bands.map((editors, index) => {
+        const section = document?.sections[index];
+        const content = editors.maxExtent(section?.titlePg ?? false, document?.evenAndOddHeaders ?? false);
+        return content > 0 ? this.bandDistance(slot, index, document) - base + content : 0;
+      }));
+    };
+    const headerExtent = extent("header", this.headerBands);
+    const footerExtent = extent("footer", this.footerBands);
+    const { pageSetup } = this;
+    const beforeTop = pageSetup.contentTop();
+    const beforeBottom = pageSetup.contentBottom();
+    pageSetup.headerFromEdge = this.bandDistance("header", 0, document);
+    pageSetup.footerFromEdge = this.bandDistance("footer", 0, document);
+    pageSetup.headerExtent = headerExtent;
+    pageSetup.footerExtent = footerExtent;
+    return beforeTop !== pageSetup.contentTop() || beforeBottom !== pageSetup.contentBottom();
   }
 
   afterBodyLayout(pageCount: number): void {
@@ -3094,6 +3242,7 @@ export class Workspace {
       footers: this.footerBands[0]?.asRecord(),
       bandType: (slot, pageIndex) => this.bandAt(slot, pageIndex).type,
       bandAt: (slot, pageIndex) => this.bandAt(slot, pageIndex),
+      bandEdit: this.bandContext(),
     };
   }
 
@@ -3199,11 +3348,40 @@ export class Workspace {
     draw.rect(origin.x, origin.y, this.pageSetup.width, this.pageSetup.height);
     draw.clip();
     this.body?.paintOnPages(origins, this.pageLabels, draw, { start: page, end: page + 1 }, fields);
+    this.paintBands(draw, origin, page);
+  }
+
+  private paintBands(draw: Draw, origin: { x: number; y: number }, page: number): void {
     const label = this.labelAt(page);
-    const header = this.bandAt("header", page);
-    const footer = this.bandAt("footer", page);
-    this.headerBands[header.sectionIndex]?.paintPage(origin, header.type, label, draw);
-    this.footerBands[footer.sectionIndex]?.paintPage(origin, footer.type, label, draw);
+    for (const slot of ["header", "footer"] as const) {
+      const band = this.bandAt(slot, page);
+      band.editor?.paintOnPages([origin], [label], draw, undefined, undefined, band.top);
+    }
+  }
+
+  private paintBandGuides(draw: Draw, origin: { x: number; y: number }, page: number): void {
+    const label = this.labelAt(page);
+    const active = this.bandEdit?.slot;
+    draw.save();
+    draw.setFont('12px system-ui, sans-serif');
+    for (const slot of ["header", "footer"] as const) {
+      const { type } = this.bandAt(slot, page);
+      const y = origin.y + (slot === "header" ? this.pageSetup.contentTop() : this.pageSetup.contentBottom());
+      const prefix = type === "first" ? "首页" : type === "even" ? "偶数页" : "";
+      const text = `${prefix}${slot === "header" ? "页眉" : "页脚"} · 第 ${label.sectionIndex + 1} 节`;
+      draw.setStroke("#5286b8", 1 / (this.viewport.zoom || 1));
+      draw.setLineDash([4, 3]);
+      draw.beginPath();
+      draw.moveTo(origin.x, y);
+      draw.lineTo(origin.x + this.pageSetup.width, y);
+      draw.stroke();
+      const top = slot === "header" ? y + 1 : y - 21;
+      draw.setFill(active === slot ? "#d6e9fe" : "#edf4fc");
+      draw.fillRect(origin.x + 7, top, draw.measureText(text) + 16, 20);
+      draw.setFill("#264b72");
+      draw.fillText(text, origin.x + 15, top + 14);
+    }
+    draw.restore();
   }
 
   private moveFind(query: FindQuery, direction: -1 | 1): FindStatus {
@@ -3276,7 +3454,7 @@ export class Workspace {
   }
 
   private followLink(pos: CaretPos): boolean {
-    if (this.formatPainterMode !== "off") {
+    if (this.formatPainterMode !== "off" || this.bandEdit) {
       return false;
     }
     const block = pos.node?.data.block;
@@ -3415,6 +3593,12 @@ export class Workspace {
         focus?.drawing.shape?.text && !focus.drawing.hidden && this.selection.isEmpty() && this.pictureStillThere(focus);
       this.pictureFocus = this.pictureFromRange() ?? (keepTextBox ? focus : null);
     }
+    const selected = this.selection.caret();
+    if (this.bandEdit && selected?.story.slot === "body") {
+      this.bandEdit = undefined;
+      this.bandReturn = undefined;
+      repaintDocument = true;
+    }
     this.body?.emit(EditorEvents.selectionChange, this.selection);
     const block = this.selection.caret()?.node?.data.block;
     this.commentMargin.select(block?.commentRef ?? block?.commentIds?.at(-1));
@@ -3434,7 +3618,6 @@ export class Workspace {
       this.input.focus();
     }
     this.selectionPane.sync();
-    const selected = this.selection.caret();
     if (selected?.story.slot === "body") this.navigationPane.selectionChanged(selected.node?.data.paragraph ?? undefined);
     for (const handler of this.uiListeners) {
       handler(revealTableLayout);
@@ -3501,6 +3684,7 @@ export class Workspace {
   private applyPageSetup(document: Document): void {
     this.pageSetup.resetA4();
     this.pageSetup.adjustLineHeightInTable = document.adjustLineHeightInTable;
+    this.pageSetup.balanceSpaceWidth = document.balanceSpaceWidth;
     this.pageSetup.characterSpacingControl = document.characterSpacingControl;
     this.pageSetup.defaultTabStopTwip = document.defaultTabStopTwip;
     this.pageSetup.decimalSymbol = document.decimalSymbol;
@@ -3522,8 +3706,9 @@ export class Workspace {
       footerFromEdge: section.footerFromEdgePx ?? twipToPx(720),
       headerExtent: 0,
       footerExtent: 0,
-      linePitchPx: section.docGridType === "lines" || section.docGridType === "linesAndChars" ? section.linePitchPx : undefined,
+      linePitchPx: sectionGridPitch(section),
       adjustLineHeightInTable: document.adjustLineHeightInTable,
+      balanceSpaceWidth: document.balanceSpaceWidth,
       characterSpacingControl: document.characterSpacingControl,
       defaultTabStopTwip: document.defaultTabStopTwip,
       decimalSymbol: document.decimalSymbol,
@@ -3532,19 +3717,29 @@ export class Workspace {
 
   private currentSection(): Section | undefined {
     const pos = this.selection.caret();
-    const index =
+    const index = this.bandEdit?.sectionIndex ?? (
       pos && (pos.story.slot === "header" || pos.story.slot === "footer")
         ? storySection(pos.story)
-        : (pos?.node?.data.paragraph?.sectionIndex ?? 0);
+        : pos?.node?.data.paragraph?.sectionIndex ?? 0);
     return this.body?.document?.sections[index] ?? this.body?.document?.lastSection();
   }
 
   private mountBands(document: Document): void {
     const shared = { draw: this.draw, viewport: this.viewport, pageSetup: this.pageSetup };
+    const cache = new Map<Document, StoryEditor>();
+    const resolve = (slot: BandSlot, story: Document) => {
+      const loaded = cache.get(story);
+      if (loaded) return loaded;
+      const editor = slot === "header" ? new HeaderEditor(shared) : new FooterEditor(shared);
+      editor.showMarks = this.showMarks;
+      editor.attach().load(story).flush();
+      cache.set(story, editor);
+      return editor;
+    };
     const count = Math.max(1, document.sections.length);
     for (let index = 0; index < count; index += 1) {
-      const headers = new BandEditors(() => new HeaderEditor(shared));
-      const footers = new BandEditors(() => new FooterEditor(shared));
+      const headers = new BandEditors((story) => resolve("header", story));
+      const footers = new BandEditors((story) => resolve("footer", story));
       headers.load(document.sections[index]?.headers ?? new Map());
       footers.load(document.sections[index]?.footers ?? new Map());
       this.headerBands.push(headers);
@@ -3558,29 +3753,6 @@ export class Workspace {
     }
     this.headerBands = [];
     this.footerBands = [];
-  }
-
-  private editorsFor(slot: "header" | "footer", sectionIndex: number): BandEditors {
-    const list = slot === "header" ? this.headerBands : this.footerBands;
-    const shared = { draw: this.draw, viewport: this.viewport, pageSetup: this.pageSetup };
-    while (list.length <= sectionIndex) {
-      const section = this.ensureSection(list.length);
-      const bands = new BandEditors(() => (slot === "header" ? new HeaderEditor(shared) : new FooterEditor(shared)));
-      bands.load(slot === "header" ? section.headers : section.footers);
-      list.push(bands);
-    }
-    return list[sectionIndex];
-  }
-
-  private ensureSection(index: number): Section {
-    const document = this.body?.document;
-    if (!document) {
-      return new Section();
-    }
-    while (document.sections.length <= index) {
-      document.sections.push(new Section());
-    }
-    return document.sections[index];
   }
 
   private refreshPageLabels(count = Math.max(this.pageCount, this.body?.pageCount() ?? 1)): void {
@@ -3604,7 +3776,17 @@ export class Workspace {
     );
   }
 
-  private bandAt(slot: "header" | "footer", pageIndex: number): { type: HeaderFooterType; sectionIndex: number; editor?: StoryEditor } {
+  private bandContext() {
+    const page = this.activeBandPage();
+    return this.bandEdit && page != null ? { slot: this.bandEdit.slot, page } : undefined;
+  }
+
+  private bandDistance(slot: BandSlot, sectionIndex: number, document = this.body?.document): number {
+    const section = document?.sections[sectionIndex];
+    return (slot === "header" ? section?.headerFromEdgePx : section?.footerFromEdgePx) ?? BAND_DEFAULT_DISTANCE;
+  }
+
+  private bandAt(slot: BandSlot, pageIndex: number): { type: HeaderFooterType; sectionIndex: number; top: number; editor?: StoryEditor } {
     const label = this.labelAt(pageIndex);
     const section = this.body?.document?.sections[label.sectionIndex] ?? this.body?.document?.lastSection();
     const type = HeaderFooterResolver.typeForPage(
@@ -3613,7 +3795,9 @@ export class Workspace {
       this.body?.document?.evenAndOddHeaders ?? false,
     );
     const bands = slot === "header" ? this.headerBands[label.sectionIndex] : this.footerBands[label.sectionIndex];
-    return { type, sectionIndex: label.sectionIndex, editor: bands?.editor(type) };
+    const distance = this.bandDistance(slot, label.sectionIndex);
+    const top = slot === "header" ? distance : this.pageSetup.height - distance - (bands?.extent(type) ?? 0);
+    return { type, sectionIndex: label.sectionIndex, editor: bands?.editor(type), top };
   }
 
   private pageOrigins() {

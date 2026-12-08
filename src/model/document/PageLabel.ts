@@ -68,6 +68,12 @@ export function fieldKind(instr: string): FieldKind | undefined {
   return NAMED_FIELDS[token] ?? (/^[A-Z][A-Z0-9]*$/.test(token) ? "OTHER" : undefined);
 }
 
+export type PageNumberField = "PAGE" | "NUMPAGES" | "SECTIONPAGES";
+
+export function isPageNumberField(kind: FieldKind | undefined): kind is PageNumberField {
+  return kind === "PAGE" || kind === "NUMPAGES" || kind === "SECTIONPAGES";
+}
+
 export function isReferenceField(kind: FieldKind | undefined): boolean {
   return kind === "CITATION" || kind === "REF" || kind === "PAGEREF" || kind === "SEQ";
 }

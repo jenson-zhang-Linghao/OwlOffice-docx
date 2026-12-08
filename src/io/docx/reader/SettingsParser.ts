@@ -11,6 +11,7 @@ export interface SettingsFlags {
   gutterAtTop?: boolean;
   defaultTabStopTwip?: number;
   decimalSymbol?: string;
+  balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
   compatibilitySettings?: CompatibilitySetting[];
   themeFontLanguage?: FontLanguages;
@@ -36,6 +37,7 @@ export class SettingsParser {
     });
     return {
       compatibilitySettings,
+      balanceSpaceWidth: this.onOff(first(compat, "w:balanceSingleByteDoubleByteWidth") ?? undefined),
       themeFontLanguage: {
         eastAsia: attr(first(doc.documentElement, "w:themeFontLang"), "w:eastAsia"),
         bidi: attr(first(doc.documentElement, "w:themeFontLang"), "w:bidi"),

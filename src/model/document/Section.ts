@@ -5,6 +5,8 @@ import type { HeaderFooterType } from "./DocumentKind";
 export class Section {
   headers = new Map<HeaderFooterType, Document>();
   footers = new Map<HeaderFooterType, Document>();
+  inheritedHeaders = new Set<HeaderFooterType>();
+  inheritedFooters = new Set<HeaderFooterType>();
   pageWidthPx?: number;
   pageHeightPx?: number;
   leftMarginPx?: number;
