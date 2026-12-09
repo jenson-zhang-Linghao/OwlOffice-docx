@@ -32,7 +32,7 @@ export class ColorDialog {
   private currentHex = "#000000";
   private onPick: ((hex: string) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog";
     this.root.hidden = true;
@@ -72,7 +72,7 @@ export class ColorDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
     this.standardPage = this.root.querySelector("[data-color-page=standard]") as HTMLElement;
     this.customPage = this.root.querySelector("[data-color-page=custom]") as HTMLElement;
     this.canvas = this.root.querySelector("canvas") as HTMLCanvasElement;

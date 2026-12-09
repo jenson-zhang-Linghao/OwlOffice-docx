@@ -70,7 +70,7 @@ export class ReferenceTools {
   private mode: FormMode = "citation";
   private nextNoteId?: string;
 
-  constructor(root: HTMLElement, private readonly host?: ReferenceHost) {
+  constructor(root: HTMLElement, private readonly host?: ReferenceHost, overlayHost = document.body) {
     this.panel = root.querySelector('[data-page="references"]')!;
     this.panel.addEventListener("click", this.onClick);
     this.panel.addEventListener("change", this.onChange);
@@ -89,12 +89,13 @@ export class ReferenceTools {
     this.close = this.form.querySelector("[data-close]")!;
     this.close.addEventListener("click", () => this.dialog.close());
     this.form.addEventListener("submit", this.onSubmit);
-    document.body.append(this.dialog);
+    overlayHost.append(this.dialog);
   }
 
   destroy(): void {
     this.panel.removeEventListener("click", this.onClick);
     this.panel.removeEventListener("change", this.onChange);
+    if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
   }
 

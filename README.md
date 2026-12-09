@@ -74,6 +74,55 @@ flowchart LR
 
 ## 快速开始
 
+### 嵌入自己的网站
+
+`@hump-office/word` 提供可挂载的完整编辑器。工具栏、Word 表格编辑、图片、目录、审阅和中英文切换都可在宿主页面内使用。
+
+在宿主项目中从 npm 安装。
+
+```bash
+npm install @hump-office/word
+```
+
+```html
+<input id="document-file" type="file" accept=".doc,.docx" />
+<div id="word-editor" style="height: 680px"></div>
+```
+
+```ts
+import { createWordEditor } from "@hump-office/word";
+import "@hump-office/word/style.css";
+
+const editor = createWordEditor(document.querySelector<HTMLElement>("#word-editor")!, {
+  locale: "zh-CN",
+  topBar: { open: false },
+  onError: (error) => console.error(error),
+});
+
+const picker = document.querySelector<HTMLInputElement>("#document-file")!;
+picker.addEventListener("change", async () => {
+  const file = picker.files?.[0];
+  if (file) await editor.open(file).catch(console.error);
+});
+```
+
+| 接口 | 用途 |
+| --- | --- |
+| `open(file)` | 在当前编辑器打开 `.docx` 或未加密的 Word 97–2003 `.doc`。读取失败时返回拒绝的 Promise。 |
+| `exportFile()` | 返回可下载或上传的 `.docx` 类型 `File`。 |
+| `newDocument()` | 新建空白文档。 |
+| `setLocale(locale)` | 在 `zh-CN` 与 `en` 间切换界面。 |
+| `setTopBar(options)` | 更新已挂载编辑器的顶部按钮显隐，只修改传入的项目。 |
+| `destroy()` | 卸载界面，释放监听器和对话框。 |
+
+`topBar` 从 `0.2.0` 起支持分别控制 `undo`、`redo`、`new`、`open`、`save`、`print`、`zoom` 和 `locale`。传入 `false` 隐藏，传入 `true` 显示，未配置的项目默认显示。例如，使用宿主的文件选择器时可隐藏编辑器中的「打开」。快捷键和编程接口仍可使用。
+
+`onSave(file)` 可以接管工具栏和快捷键保存，默认由浏览器下载。`onChange` 会在打开、新建或修改文档后触发，`onLocaleChange` 返回切换后的语言，`onImportWarnings` 接收旧版 DOC 的导入提示。`onError` 接收工具栏打开或保存失败的错误。
+
+挂载容器需要明确的高度。React 或 Vue 应在 DOM 挂载后创建编辑器，并在组件卸载时调用 `destroy()`。当前每个页面可同时挂载一个实例。
+
+从源码生成安装包时，在本仓库运行 `npm ci && npm pack`。
+
 ### 在线使用
 
 1. 点击 **打开**，选择本地 `.docx` 或 `.doc`，也可以点击 **新建**。

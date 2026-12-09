@@ -70,9 +70,12 @@ import { paintTableGrid, tableGridMarkup } from "./TableGrid";
 import { pictureAdjustmentMarkup, pictureCropMarkup, pictureStylesMarkup, readPictureFormatAction } from "./PictureToolsMarkup";
 import { readTableAction, tableLayoutMarkup } from "./TableLayoutMarkup";
 import { textBoxToolsMarkup } from "./TextBoxToolsMarkup";
+import type { WordTopBarControl, WordTopBarOptions } from "./TopBarOptions";
 
 export interface RibbonHost {
   changeLocale?(locale: Locale): void;
+  showDemos?: boolean;
+  topBar?: WordTopBarOptions;
   view?: ViewHost;
   references?: ReferenceHost;
   applyFormat(action: FormatAction): void;
@@ -257,7 +260,7 @@ export class Ribbon {
   private readonly galleryId = ++nextGalleryId;
   readonly el: HTMLElement;
   private readonly borders = new BorderMenu();
-  private dialogs = createDialogs();
+  private dialogs: ReturnType<typeof createDialogs>;
   private lastFindStatus?: { status: FindStatus; empty: boolean };
   private lastParaShading = "#D9D9D9";
   private recentBullets: string[] = [DEFAULT_BULLET];
@@ -268,13 +271,17 @@ export class Ribbon {
   private hadBand = false;
   private pictureFeedbackTimer?: number;
   private alignReference: AlignReference = "margin";
+  private topBar: WordTopBarOptions;
 
-  constructor(host: HTMLElement, private readonly actions: RibbonHost) {
+  constructor(host: HTMLElement, private readonly actions: RibbonHost, private readonly overlayHost = document.body) {
     this.el = host;
+    this.topBar = { ...actions.topBar };
+    this.dialogs = createDialogs(overlayHost);
     host.classList.add("ho-word-ribbon");
     host.innerHTML = this.markup();
-    this.view = new ViewTools(host, actions.view);
-    this.references = new ReferenceTools(host, actions.references);
+    this.syncTopBar();
+    this.view = new ViewTools(host, actions.view, overlayHost);
+    this.references = new ReferenceTools(host, actions.references, overlayHost);
     host.addEventListener("mousedown", this.onMouseDown);
     host.addEventListener("click", this.onClick);
     host.addEventListener("dblclick", this.onDoubleClick);
@@ -317,9 +324,10 @@ export class Ribbon {
 
     this.disposeChrome();
     this.el.innerHTML = this.markup();
-    this.dialogs = createDialogs();
-    this.view = new ViewTools(this.el, this.actions.view);
-    this.references = new ReferenceTools(this.el, this.actions.references);
+    this.syncTopBar();
+    this.dialogs = createDialogs(this.overlayHost);
+    this.view = new ViewTools(this.el, this.actions.view, this.overlayHost);
+    this.references = new ReferenceTools(this.el, this.actions.references, this.overlayHost);
     this.showPage(this.page);
     this.sync();
 
@@ -331,6 +339,32 @@ export class Ribbon {
       if (this.lastFindStatus) this.showFindStatus(this.lastFindStatus.status, this.lastFindStatus.empty);
     }
     if (focusLanguage) this.el.querySelector<HTMLSelectElement>("[data-locale]")?.focus();
+  }
+
+  setTopBar(options: WordTopBarOptions): void {
+    Object.assign(this.topBar, options);
+    this.syncTopBar();
+  }
+
+  private syncTopBar(): void {
+    const toolbar = this.el.querySelector<HTMLElement>(".ho-word-qat")!;
+    let hasVisibleControl = false;
+    let separator: HTMLElement | undefined;
+    for (const control of toolbar.children) {
+      if (!(control instanceof HTMLElement)) continue;
+      if (control.classList.contains("ho-word-qat-split")) {
+        control.hidden = true;
+        separator = control;
+        continue;
+      }
+      const key = control.dataset.topBarControl as WordTopBarControl | undefined;
+      control.hidden = key !== undefined && this.topBar[key] === false;
+      if (control.hidden) continue;
+      if (separator && hasVisibleControl) separator.hidden = false;
+      separator = undefined;
+      hasVisibleControl = true;
+    }
+    toolbar.hidden = !hasVisibleControl;
   }
 
   private disposeChrome(): void {
@@ -2145,22 +2179,22 @@ export class Ribbon {
           <button type="button" data-tab="band" hidden>${t("页眉页脚")}</button>
         </div>
         <div class="ho-word-qat">
-          <button type="button" data-act="undo" title="${t("撤销 (Ctrl+Z)")}">${t("撤销")}</button>
-          <button type="button" data-act="redo" title="${t("重做 (Ctrl+Y)")}">${t("重做")}</button>
+          <button type="button" data-top-bar-control="undo" data-act="undo" title="${t("撤销 (Ctrl+Z)")}">${t("撤销")}</button>
+          <button type="button" data-top-bar-control="redo" data-act="redo" title="${t("重做 (Ctrl+Y)")}">${t("重做")}</button>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-act="new" title="${t("新建")}">${t("新建")}</button>
-          <button type="button" data-act="open" title="${t("打开")}">${t("打开")}</button>
-          <div class="ho-word-drop ho-word-demo-drop">
+          <button type="button" data-top-bar-control="new" data-act="new" title="${t("新建")}">${t("新建")}</button>
+          <button type="button" data-top-bar-control="open" data-act="open" title="${t("打开")}">${t("打开")}</button>
+          ${this.actions.showDemos ? `<div class="ho-word-drop ho-word-demo-drop">
             <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}">${t("示例")}${RibbonIcons.chevronDown}</button>
             <nav class="ho-word-outline-menu ho-word-demo-menu" id="ho-word-demo-menu-${this.galleryId}" aria-label="${t("在新标签页打开示例")}">
               ${DEMO_DOCUMENTS.map(({ id, title }) => `<a href="?demo=${id}&amp;lang=${currentLocale()}" target="_blank" rel="noopener">${t(title)}</a>`).join("")}
             </nav>
-          </div>
-          <button type="button" data-act="save" title="${t("保存")}">${t("保存")}</button>
+          </div>` : ""}
+          <button type="button" data-top-bar-control="save" data-act="save" title="${t("保存")}">${t("保存")}</button>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-act="print" title="${t("打印 (Ctrl+P)")}">${t("打印")}</button>
-          <select data-select="zoom" title="${t("缩放")}">${ZOOM_LEVELS.map((level) => `<option value="${level}">${level * 100}%</option>`).join("")}</select>
-          ${this.actions.changeLocale ? `<select data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
+          <button type="button" data-top-bar-control="print" data-act="print" title="${t("打印 (Ctrl+P)")}">${t("打印")}</button>
+          <select data-top-bar-control="zoom" data-select="zoom" title="${t("缩放")}">${ZOOM_LEVELS.map((level) => `<option value="${level}">${level * 100}%</option>`).join("")}</select>
+          ${this.actions.changeLocale ? `<select data-top-bar-control="locale" data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
             <option value="zh-CN" lang="zh-CN" ${currentLocale() === "zh-CN" ? "selected" : ""}>简体中文</option>
             <option value="en" lang="en" ${currentLocale() === "en" ? "selected" : ""}>English</option>
           </select>` : ""}
@@ -2388,15 +2422,15 @@ function moreColors(kind: "text" | "fill"): string {
   return `<button type="button" data-custom-color="${kind}" class="ho-word-palette-more">${RibbonIcons.palette}${t("更多颜色...")}</button>`;
 }
 
-function createDialogs() {
+function createDialogs(overlayHost: HTMLElement) {
   return {
-    asian: new AsianLayoutDialog(),
-    bullet: new BulletDialog(),
-    color: new ColorDialog(),
-    enclosed: new EnclosedDialog(),
-    multilevel: new MultilevelDialog(),
-    numbering: new NumberingDialog(),
-    sort: new SortDialog(),
+    asian: new AsianLayoutDialog(overlayHost),
+    bullet: new BulletDialog(overlayHost),
+    color: new ColorDialog(overlayHost),
+    enclosed: new EnclosedDialog(overlayHost),
+    multilevel: new MultilevelDialog(overlayHost),
+    numbering: new NumberingDialog(overlayHost),
+    sort: new SortDialog(overlayHost),
   };
 }
 

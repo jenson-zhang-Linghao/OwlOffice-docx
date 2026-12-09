@@ -35,7 +35,7 @@ export class BulletDialog {
   private readonly grid: HTMLElement;
   private onPick: ((symbol: string) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-bullet-dialog";
     this.root.hidden = true;
@@ -65,7 +65,7 @@ export class BulletDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
     this.input = this.root.querySelector("[data-bullet-input]") as HTMLInputElement;
     this.previewGlyph = this.root.querySelector("[data-bullet-preview-glyph]") as HTMLElement;
     this.grid = this.root.querySelector("[data-bullet-choices]") as HTMLElement;

@@ -21,7 +21,7 @@ export class NumberingDialog {
   private onPick: ((preset: NumberingPreset) => void) | null = null;
   private customPattern = false;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-numbering-dialog";
     this.root.hidden = true;
@@ -53,7 +53,7 @@ export class NumberingDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
     this.fmtSelect = this.root.querySelector("[data-num-fmt]") as HTMLSelectElement;
     this.patternInput = this.root.querySelector("[data-num-pattern]") as HTMLInputElement;
     this.startInput = this.root.querySelector("[data-num-start]") as HTMLInputElement;

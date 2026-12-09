@@ -54,6 +54,11 @@
   margin-left: auto;
 }
 
+.ho-word-qat[hidden],
+.ho-word-qat > [hidden] {
+  display: none;
+}
+
 .ho-word-qat-split {
   width: 1px;
   height: 14px;
@@ -2137,6 +2142,26 @@
   .ho-word-drop.is-open .ho-word-palette-text {
     display: flex;
   }
+}
+
+.ho-word-app.is-embedded .ho-word-ribbon-title {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 28px;
+  height: auto;
+}
+
+.ho-word-app.is-embedded .ho-word-qat {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ho-word-app.is-embedded .ho-word-ribbon-page {
+  overflow-x: auto;
+}
+
+.ho-word-app.is-embedded .ho-word-findbar {
+  flex-wrap: wrap;
 }
 
 @media (900px < width < 1400px) {

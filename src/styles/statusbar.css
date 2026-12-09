@@ -18,6 +18,10 @@
   touch-action: manipulation;
 }
 
+.ho-word-app.is-embedded .ho-word-statusbar {
+  flex-wrap: wrap;
+}
+
 .ho-word-statusbar-thanks {
   box-sizing: border-box;
   width: min(390px, calc(100vw - 24px));

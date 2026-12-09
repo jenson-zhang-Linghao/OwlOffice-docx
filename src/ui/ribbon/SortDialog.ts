@@ -11,7 +11,7 @@ export class SortDialog {
   private hasHeader = false;
   private onSubmit: ((options: SortOptions) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-sort-dialog";
     this.root.hidden = true;
@@ -47,7 +47,7 @@ export class SortDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
 
     this.columnSelect = this.root.querySelector("[data-sort-col]") as HTMLSelectElement;
     this.kindSelect = this.root.querySelector("[data-sort-kind]") as HTMLSelectElement;

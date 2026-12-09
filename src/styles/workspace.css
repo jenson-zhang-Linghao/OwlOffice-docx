@@ -30,19 +30,23 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-html,
-body,
-#app {
-  margin: 0;
-  height: 100%;
-}
-
 .ho-word-app {
   display: flex;
   flex-direction: column;
   height: 100%;
   background: #ececec;
   touch-action: manipulation;
+}
+
+.ho-word-app.is-embedded {
+  position: relative;
+  min-width: 0;
+  color: #222;
+  font: 14px/normal system-ui, sans-serif;
+}
+
+.ho-word-app.is-embedded .ho-word-open-progress {
+  position: absolute;
 }
 
 .ho-word-open-feedback {

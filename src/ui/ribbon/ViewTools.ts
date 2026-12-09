@@ -40,7 +40,7 @@ export class ViewTools {
   private readonly panel: HTMLElement;
   private readonly zoom = document.createElement("dialog");
 
-  constructor(root: HTMLElement, private readonly host?: ViewHost) {
+  constructor(root: HTMLElement, private readonly host?: ViewHost, overlayHost = document.body) {
     this.panel = root.querySelector('[data-page="view"]')!;
     this.panel.addEventListener("click", this.onClick);
     this.panel.addEventListener("change", this.onChange);
@@ -59,12 +59,13 @@ export class ViewTools {
       this.zoom.close();
       this.host?.setZoom(percent / 100);
     });
-    document.body.append(this.zoom);
+    overlayHost.append(this.zoom);
   }
 
   destroy(): void {
     this.panel.removeEventListener("click", this.onClick);
     this.panel.removeEventListener("change", this.onChange);
+    if (this.zoom.open) this.zoom.close();
     this.zoom.remove();
   }
 

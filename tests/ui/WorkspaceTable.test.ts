@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createWordEditor } from "../../src/library";
 import { Block } from "../../src/model/block/Block";
 import { InsertCommand } from "../../src/edit/InsertCommand";
 import { documentStats } from "../../src/edit/DocumentStats";
@@ -58,6 +59,93 @@ function emptyDoc(): Document {
   new WordStreamBuilder().buildStoryOnly(document);
   return document;
 }
+
+describe("Word editor embedding", () => {
+  it("applies independent top bar settings before and after changing language", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const editor = createWordEditor(container, {
+      locale: "en",
+      topBar: { open: false, print: false, zoom: false, locale: false },
+    });
+    const topBar = () => container.querySelector<HTMLElement>(".ho-word-qat")!;
+    const visibleControls = () => Array.from(
+      topBar().querySelectorAll<HTMLElement>("[data-top-bar-control]:not([hidden])"),
+      (control) => control.dataset.topBarControl,
+    );
+    const visibleSeparators = () => topBar().querySelectorAll(".ho-word-qat-split:not([hidden])").length;
+    try {
+      expect(visibleControls()).toEqual(["undo", "redo", "new", "save"]);
+      expect(visibleSeparators()).toBe(1);
+
+      editor.setTopBar({ undo: false, redo: false, new: false, save: false });
+      expect(topBar().hidden).toBe(true);
+      expect(visibleControls()).toEqual([]);
+      expect(visibleSeparators()).toBe(0);
+      expect((await editor.exportFile()).name).toBe("Untitled Document.docx");
+
+      editor.setTopBar({ save: true, locale: true });
+      editor.setLocale("zh-CN");
+      editor.newDocument();
+      expect(topBar().hidden).toBe(false);
+      expect(visibleControls()).toEqual(["save", "locale"]);
+      expect(visibleSeparators()).toBe(1);
+      expect(topBar().querySelector('[data-act="save"]')?.textContent).toBe("保存");
+      expect(container.querySelector('[data-tab="home"]')?.textContent).toBe("开始");
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("preserves the host page and releases a pending import on teardown", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    const existing = document.createElement("input");
+    container.append(existing);
+    document.body.append(container);
+    existing.focus();
+    const previousLocale = currentLocale();
+    const pageLanguage = document.documentElement.lang;
+    const editor = createWordEditor(container, { locale: "en" });
+    try {
+      expect(document.activeElement).toBe(existing);
+      expect(document.documentElement.lang).toBe(pageLanguage);
+      expect(container.querySelector(".ho-word-app")?.getAttribute("lang")).toBe("en");
+      expect(createWordEditor.bind(null, container)).toThrow(/already mounted/);
+
+      const outside = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+      existing.dispatchEvent(outside);
+      expect(outside.defaultPrevented).toBe(false);
+
+      const exported = await editor.exportFile();
+      expect(exported.name).toBe("Untitled Document.docx");
+      expect((await new DocxReader().read(await exported.arrayBuffer())).props.language).toBe("en");
+
+      const file = new File([], "late.docx");
+      let finishRead!: (data: ArrayBuffer) => void;
+      const read = new Promise<ArrayBuffer>((resolve) => { finishRead = resolve; });
+      vi.spyOn(file, "arrayBuffer").mockReturnValue(read);
+      const rejected = expect(editor.open(file)).rejects.toMatchObject({ name: "AbortError" });
+      editor.destroy();
+      finishRead(new ArrayBuffer(0));
+      await rejected;
+      expect([...container.children]).toEqual([existing]);
+      expect(container.querySelector(".ho-word-color-dialog")).toBeNull();
+      const next = createWordEditor(container);
+      next.destroy();
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+});
 
 describe("Workspace 视图与导航", () => {
   it("通过视图显示标尺，随页面移动并将拖动保存为一次可撤销的段落格式修改", async () => {

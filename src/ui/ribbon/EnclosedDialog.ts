@@ -13,7 +13,7 @@ export class EnclosedDialog {
   private shape: EnclosedShape = "circle";
   private onSubmit: ((action: EnclosedAction) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-enclosed-dialog";
     this.root.hidden = true;
@@ -52,7 +52,7 @@ export class EnclosedDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
 
     this.textInput = this.root.querySelector("[data-enclosed-text]") as HTMLInputElement;
     this.previewBox = this.root.querySelector("[data-enclosed-preview]") as HTMLElement;

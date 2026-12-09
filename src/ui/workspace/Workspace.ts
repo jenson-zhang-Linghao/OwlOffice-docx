@@ -521,7 +521,7 @@ export class Workspace {
       : t("单击相邻单元格之间的分隔线进行合并，Esc 退出");
   }
 
-  load(document: Document, fallbackLocale: Locale = DEFAULT_LOCALE): void {
+  load(document: Document, fallbackLocale: Locale = DEFAULT_LOCALE, focus = true): void {
     this.documentLocale = supportedLocale(document.props.language) ?? fallbackLocale;
     this.pictureTransform.cancel();
     this.textBoxDraw.cancel();
@@ -558,7 +558,7 @@ export class Workspace {
     this.setPageCount(this.body.pageCount());
     this.input.clearPending();
     this.placeCaret();
-    this.onSelectionChange();
+    this.onSelectionChange(false, false, focus);
     this.navigationPane.reset();
     this.syncNavigation(true);
     this.notifyStatus("content");
@@ -586,7 +586,7 @@ export class Workspace {
     }
   }
 
-  newBlank(locale: Locale = DEFAULT_LOCALE): void {
+  newBlank(locale: Locale = DEFAULT_LOCALE, focus = true): void {
     const document = new Document();
     document.props.language = locale;
     document.styles.docDefaults = { ...WORD_DEFAULT_PARAGRAPH };
@@ -599,7 +599,7 @@ export class Workspace {
     paragraph.addBlock(block);
     document.addParagraph(paragraph);
     new WordStreamBuilder().buildStoryOnly(document);
-    this.load(document, locale);
+    this.load(document, locale, focus);
   }
 
   applyFormat(action: FormatAction): void {
@@ -819,6 +819,8 @@ export class Workspace {
   }
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
+    const embedded = this.hostEl.closest(".ho-word-app.is-embedded");
+    if (embedded && (!(event.target instanceof Node) || !embedded.contains(event.target))) return;
     if (event.key === "Escape" && this.ruler.cancelDrag()) {
       event.preventDefault();
       return;
@@ -1677,12 +1679,11 @@ export class Workspace {
   }
 
   async insertPictureFile(file: File): Promise<void> {
-    if (!this.body?.document) {
-      return;
-    }
+    const model = this.body?.document;
+    if (!model) return;
     try {
       const drawing = await drawingFromFile(file, this.pageSetup.contentWidth, this.pageSetup.contentHeight);
-      this.insertPicture(drawing);
+      if (this.body?.document === model) this.insertPicture(drawing);
     } catch {
       return;
     }
@@ -3302,6 +3303,7 @@ export class Workspace {
     this.caret.remove();
     this.stopImages();
     this.body?.dispose();
+    this.body = undefined;
     this.disposeBands();
     this.statusListeners.clear();
     const host = this.hostEl;
@@ -3610,7 +3612,7 @@ export class Workspace {
     }
   }
 
-  onSelectionChange(repaintDocument = false, revealTableLayout = false): void {
+  onSelectionChange(repaintDocument = false, revealTableLayout = false, focusEditor = true): void {
     if (!this.holdingPicture) {
       const focus = this.pictureFocus;
       const keepTextBox =
@@ -3636,8 +3638,8 @@ export class Workspace {
     this.input.sync();
     const active = document.activeElement;
     if (
-      !(active instanceof HTMLElement) ||
-      !active.closest(".ho-word-findbar, .ho-word-navigation, .ho-word-rulers, .ho-word-selection-pane, [data-comment-form]")
+      focusEditor && (!(active instanceof HTMLElement) ||
+      !active.closest(".ho-word-findbar, .ho-word-navigation, .ho-word-rulers, .ho-word-selection-pane, [data-comment-form]"))
     ) {
       this.input.focus();
     }

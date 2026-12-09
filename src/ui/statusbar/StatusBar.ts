@@ -23,7 +23,11 @@ export class StatusBar {
   private lastPageClick = -Infinity;
   private readonly unsubscribe: () => void;
 
-  constructor(private readonly host: HTMLElement, private readonly workspace: Workspace) {
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly workspace: Workspace,
+    aboutUrl: string | null = currentLocale() === "en" ? "./en/about/" : "./about/",
+  ) {
     host.classList.add("ho-word-statusbar");
     host.innerHTML = `
       <span class="ho-word-statusbar-page"></span>
@@ -35,7 +39,7 @@ export class StatusBar {
         <button type="button" data-zoom="in" aria-label="${t("放大")}" title="${t("放大")}">+</button>
         <button type="button" data-zoom="reset" aria-label="${t("恢复 100% 缩放")}" title="${t("恢复 100% 缩放")}"></button>
       </div>
-      <a class="ho-word-statusbar-about" href="${currentLocale() === "en" ? "./en/about/" : "./about/"}" target="_blank" rel="noopener" aria-label="${t("关于 hump Word（在新标签页打开）")}">${t("关于")}</a>
+      ${aboutUrl ? `<a class="ho-word-statusbar-about" target="_blank" rel="noopener" aria-label="${t("关于 hump Word（在新标签页打开）")}">${t("关于")}</a>` : ""}
       <dialog class="ho-word-statusbar-thanks" aria-label="${t("HumpWord · 彩蛋")}">
         <h2>${t("你找到了 HumpWord 的彩蛋！")}</h2>
         <p>${t("感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。")}</p>
@@ -43,6 +47,7 @@ export class StatusBar {
         <form method="dialog"><button type="submit" autofocus>${t("确定")}</button></form>
       </dialog>
     `;
+    if (aboutUrl) host.querySelector<HTMLAnchorElement>(".ho-word-statusbar-about")!.href = aboutUrl;
     this.page = host.querySelector(".ho-word-statusbar-page")!;
     this.thanks = host.querySelector(".ho-word-statusbar-thanks")!;
     this.characters = host.querySelector(".ho-word-statusbar-count")!;
@@ -69,6 +74,7 @@ export class StatusBar {
     this.unsubscribe();
     window.clearTimeout(this.countTimer);
     this.cancelZoom();
+    if (this.thanks.open) this.thanks.close();
     this.host.replaceChildren();
   }
 

@@ -99,6 +99,7 @@ export const english: Readonly<Record<string, string>> = {
   "页眉": "Header",
   "页脚": "Footer",
   "没有可保存的文档": "There is no document to save",
+  "无法保存文档。{detail}": "Could not save the document. {detail}",
   "首页": "First Page",
   "偶数页": "Even Page",
   "打印": "Print",

@@ -21,11 +21,14 @@ export class ContextMenu {
     this.el.addEventListener("mouseover", this.onMouseOver);
   }
 
+  private finishPrompt?: (value: string | null) => void;
+
   attach(host: HTMLElement): void {
     host.appendChild(this.el);
   }
 
   detach(): void {
+    this.finishPrompt?.(null);
     this.hide();
     this.el.remove();
   }
@@ -50,6 +53,7 @@ export class ContextMenu {
   }
 
   ask(title: string, options: ContextMenuPromptOptions = {}): Promise<string | null> {
+    this.finishPrompt?.(null);
     const dialog = document.createElement("div");
     dialog.className = "ho-word-context-dialog";
     dialog.setAttribute("role", "dialog");
@@ -73,12 +77,13 @@ export class ContextMenu {
     cancel.textContent = t("取消");
     actions.append(cancel, ok);
     dialog.append(heading, field, actions);
-    document.body.appendChild(dialog);
+    (this.el.closest(".ho-word-app") ?? document.body).appendChild(dialog);
     this.place(dialog, this.anchor.x, this.anchor.y);
     field.focus();
     field.select();
     return new Promise((resolve) => {
-      const finish = (value: string | null) => {
+      const finish = this.finishPrompt = (value: string | null) => {
+        this.finishPrompt = undefined;
         dialog.remove();
         resolve(value);
       };

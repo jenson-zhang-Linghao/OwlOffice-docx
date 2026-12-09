@@ -30,7 +30,7 @@ export class AsianLayoutDialog {
   private compress = true;
   private onSubmit: ((action: AsianLayoutAction) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-asian-dialog";
     this.root.hidden = true;
@@ -72,7 +72,7 @@ export class AsianLayoutDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
 
     this.titleEl = this.root.querySelector("[data-asian-title]") as HTMLElement;
     this.textInput = this.root.querySelector("[data-asian-text]") as HTMLInputElement;

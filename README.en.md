@@ -69,6 +69,55 @@ flowchart LR
 
 ## Getting started
 
+### Embed in your website
+
+`@hump-office/word` mounts the full editor, including the ribbon, Word table tools, pictures, references, review tools, and both interface languages.
+
+Install the package from npm in your site project.
+
+```bash
+npm install @hump-office/word
+```
+
+```html
+<input id="document-file" type="file" accept=".doc,.docx" />
+<div id="word-editor" style="height: 680px"></div>
+```
+
+```ts
+import { createWordEditor } from "@hump-office/word";
+import "@hump-office/word/style.css";
+
+const editor = createWordEditor(document.querySelector<HTMLElement>("#word-editor")!, {
+  locale: "en",
+  topBar: { open: false },
+  onError: (error) => console.error(error),
+});
+
+const picker = document.querySelector<HTMLInputElement>("#document-file")!;
+picker.addEventListener("change", async () => {
+  const file = picker.files?.[0];
+  if (file) await editor.open(file).catch(console.error);
+});
+```
+
+| API | Behavior |
+| --- | --- |
+| `open(file)` | Opens DOCX or an unencrypted Word 97–2003 DOC. The promise rejects if import fails. |
+| `exportFile()` | Returns a DOCX `File` for download or upload. |
+| `newDocument()` | Creates a blank document. |
+| `setLocale(locale)` | Switches between `en` and `zh-CN`. |
+| `setTopBar(options)` | Updates visibility for the specified top bar controls. |
+| `destroy()` | Unmounts the editor and releases listeners and dialogs. |
+
+Starting in `0.2.0`, `topBar` controls `undo`, `redo`, `new`, `open`, `save`, `print`, `zoom`, and `locale` individually. Set a control to `false` to hide it or `true` to show it. Controls are visible by default. Hide **Open** to use the host page’s file picker. Keyboard shortcuts and editor methods remain available.
+
+Provide `onSave(file)` to handle saves from the toolbar or keyboard shortcut. By default the browser downloads the file. Use `onChange` to receive document changes, including open and new, `onLocaleChange` for language changes, and `onImportWarnings` for legacy DOC import warnings. The editor reports toolbar open and save errors through `onError`.
+
+Give the container an explicit height. In React or Vue, create the editor after mounting and call `destroy()` on unmount. The current version supports one mounted instance per page.
+
+To build an installable archive from source, run `npm ci && npm pack` in this repository.
+
 ### In the browser
 
 1. Click **Open** to select a local `.docx` or `.doc` file, or choose **New**.

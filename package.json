@@ -1,19 +1,46 @@
 {
-  "name": "@hump/word",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@hump-office/word",
+  "version": "0.2.0",
   "type": "module",
-  "description": "hump Word",
+  "description": "Embeddable browser Word document editor with DOC/DOCX import, DOCX export, and table editing",
+  "license": "MIT",
+  "homepage": "https://jenson-zhang-linghao.github.io/hump-office-docx/about/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jenson-zhang-Linghao/hump-office-docx.git"
+  },
+  "keywords": [
+    "word",
+    "docx",
+    "doc",
+    "editor"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist-lib/types/library.d.ts",
+      "import": "./dist-lib/index.js"
+    },
+    "./style.css": "./dist-lib/style.css"
+  },
+  "files": [
+    "dist-lib",
+    "README.en.md",
+    "public/fonts/Carlito-OFL.txt"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "test:watch": "vitest"
-  },
-  "dependencies": {
-    "jszip": "^3.10.1"
+    "test:watch": "vitest",
+    "build:lib": "vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
+    "prepack": "npm run build:lib"
   },
   "devDependencies": {
+    "jszip": "^3.10.1",
     "happy-dom": "^18.0.1",
     "typescript": "^5.9.2",
     "vite": "^7.1.3",

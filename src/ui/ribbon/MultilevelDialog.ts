@@ -31,7 +31,7 @@ export class MultilevelDialog {
   private activeLevel = 0;
   private onPick: ((levels: MultilevelLevelSpec[], linkHeading: boolean) => void) | null = null;
 
-  constructor() {
+  constructor(overlayHost = document.body) {
     this.root = document.createElement("div");
     this.root.className = "ho-word-color-dialog ho-word-multilevel-dialog";
     this.root.hidden = true;
@@ -72,7 +72,7 @@ export class MultilevelDialog {
           </div>
         </div>
       </div>`;
-    document.body.append(this.root);
+    overlayHost.append(this.root);
     this.titleEl = this.root.querySelector("[data-ml-title]") as HTMLElement;
     this.levelButtons = [...this.root.querySelectorAll<HTMLButtonElement>("[data-ml-level]")];
     this.fmtSelect = this.root.querySelector("[data-ml-fmt]") as HTMLSelectElement;
