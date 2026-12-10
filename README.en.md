@@ -73,10 +73,10 @@ flowchart LR
 
 `@owloffice/word` mounts the full editor, including the ribbon, Word table tools, pictures, references, review tools, and both interface languages.
 
-Build the package archive with `npm ci && npm pack` in this repository, then install the generated archive in your site project.
+Install the package from npm in your site project.
 
 ```bash
-npm install /path/to/owloffice-word-*.tgz
+npm install @owloffice/word
 ```
 
 ```html

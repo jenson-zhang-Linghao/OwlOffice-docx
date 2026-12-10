@@ -78,10 +78,10 @@ flowchart LR
 
 `@owloffice/word` 提供可挂载的完整编辑器。工具栏、Word 表格编辑、图片、目录、审阅和中英文切换都可在宿主页面内使用。
 
-在本仓库运行 `npm ci && npm pack` 生成安装包，再在宿主项目中安装生成的文件。
+在宿主项目中通过 npm 安装。
 
 ```bash
-npm install /path/to/owloffice-word-*.tgz
+npm install @owloffice/word
 ```
 
 ```html
