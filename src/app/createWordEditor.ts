@@ -42,10 +42,10 @@ export function createWordEditor(container: HTMLElement, options?: WordEditorOpt
 
 export function mountWordEditor(container: HTMLElement, options: WordEditorOptions = {}, site?: SiteOptions) {
   if (!container.isConnected || container.ownerDocument !== document) {
-    throw new Error("Mount Hump Word in a connected element in the current document.");
+    throw new Error("Mount OwlOffice Word in a connected element in the current document.");
   }
   if (mounted || document.querySelector("[data-hump-word-editor]")) {
-    throw new Error("A Hump Word editor is already mounted. Destroy it before mounting another.");
+    throw new Error("A OwlOffice Word editor is already mounted. Destroy it before mounting another.");
   }
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -230,7 +230,7 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
   mounted = true;
 
   function assertMounted(): void {
-    if (signal.aborted) throw new DOMException("The Hump Word editor has been destroyed.", "AbortError");
+    if (signal.aborted) throw new DOMException("The OwlOffice Word editor has been destroyed.", "AbortError");
   }
 
   function newDocument(focus = false): void {

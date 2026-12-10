@@ -642,11 +642,11 @@ export const english: Readonly<Record<string, string>> = {
   "修订已开启": "Track Changes is on",
   "放大": "Zoom In",
   "恢复 100% 缩放": "Reset zoom to 100%",
-  "关于 hump Word（在新标签页打开）": "About Hump Word (opens in a new tab)",
-  "HumpWord · 彩蛋": "Hump Word Easter Egg",
+  "关于 OwlOffice Word（在新标签页打开）": "About OwlOffice Word (opens in a new tab)",
+  "OwlOffice Word · 彩蛋": "OwlOffice Word Easter Egg",
   "关于": "About",
-  "你找到了 HumpWord 的彩蛋！": "You found the Hump Word Easter egg!",
-  "感谢大家使用 HumpWord，也感谢每一位分享建议和反馈的朋友。": "Thanks for using Hump Word and sharing your suggestions and feedback.",
+  "你找到了 OwlOffice Word 的彩蛋！": "You found the OwlOffice Word Easter egg!",
+  "感谢大家使用 OwlOffice Word，也感谢每一位分享建议和反馈的朋友。": "Thanks for using OwlOffice Word and sharing your suggestions and feedback.",
   "张劲涛（zhangjintao）": "Jintao Zhang (zhangjintao)",
   "正在打开文档": "Opening document",
   "文档状态": "Document status",
@@ -761,5 +761,5 @@ export const english: Readonly<Record<string, string>> = {
   "{vertical}{horizontal}": "{vertical}, {horizontal}",
   "{level} 级": "Level {level}",
   "尾注 {index}　{text}": "Endnote {index}: {text}",
-  "hump Word · 开源在线 DOC/DOCX 编辑器": "Hump Word · Open-source DOC/DOCX Editor"
+  "OwlOffice Word · 开源在线 DOC/DOCX 编辑器": "OwlOffice Word · Open-source DOC/DOCX Editor"
 };

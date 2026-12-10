@@ -1,8 +1,8 @@
-# Hump Word
+# OwlOffice Word
 
-[简体中文](README.md) · [Open the editor](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=en) · [Product overview](https://jenson-zhang-linghao.github.io/hump-office-docx/en/about/) · [Live demos](#live-demos) · [MIT License](LICENSE)
+[简体中文](README.md) · [Open the editor](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=en) · [Product overview](https://jenson-zhang-linghao.github.io/OwlOffice-docx/en/about/) · [Live demos](#live-demos) · [MIT License](LICENSE)
 
-Hump Word is an open-source Word document editor that runs in the browser. It opens DOCX files and unencrypted Word 97–2003 DOC files, lays them out as pages, and saves edited documents as DOCX. Files are processed locally in the browser, including direct import of binary DOC files.
+OwlOffice Word is an open-source Word document editor that runs in the browser. It opens DOCX files and unencrypted Word 97–2003 DOC files, lays them out as pages, and saves edited documents as DOCX. Files are processed locally in the browser, including direct import of binary DOC files.
 
 Switch between **English** and **简体中文** in the top bar while editing. The editor remembers your choice. Add `?lang=en` or `?lang=zh-CN` to a link to open the editor in a particular language.
 
@@ -12,9 +12,9 @@ The **Demos** menu opens each example in its own tab. These three demos include 
 
 | Demo | What to try |
 | --- | --- |
-| [Table of Contents and Outline](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=toc&lang=en) | Click a contents entry or turn on the Navigation Pane under **View** to jump to a heading. |
-| [Table Layout](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=table&lang=en) | Compare cell alignment, margins, and row heights. Select a cell to display **Table Layout** tools. |
-| [Comments and Track Changes](https://jenson-zhang-linghao.github.io/hump-office-docx/?demo=review&lang=en) | Inspect comments and tracked changes. Use the **Review** tab to navigate, accept, or reject changes. |
+| [Table of Contents and Outline](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?demo=toc&lang=en) | Click a contents entry or turn on the Navigation Pane under **View** to jump to a heading. |
+| [Table Layout](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?demo=table&lang=en) | Compare cell alignment, margins, and row heights. Select a cell to display **Table Layout** tools. |
+| [Comments and Track Changes](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?demo=review&lang=en) | Inspect comments and tracked changes. Use the **Review** tab to navigate, accept, or reject changes. |
 
 ## Features
 
@@ -71,12 +71,12 @@ flowchart LR
 
 ### Embed in your website
 
-`@hump-office/word` mounts the full editor, including the ribbon, Word table tools, pictures, references, review tools, and both interface languages.
+`@owloffice/word` mounts the full editor, including the ribbon, Word table tools, pictures, references, review tools, and both interface languages.
 
-Install the package from npm in your site project.
+Build the package archive with `npm ci && npm pack` in this repository, then install the generated archive in your site project.
 
 ```bash
-npm install @hump-office/word
+npm install /path/to/owloffice-word-*.tgz
 ```
 
 ```html
@@ -85,8 +85,8 @@ npm install @hump-office/word
 ```
 
 ```ts
-import { createWordEditor } from "@hump-office/word";
-import "@hump-office/word/style.css";
+import { createWordEditor } from "@owloffice/word";
+import "@owloffice/word/style.css";
 
 const editor = createWordEditor(document.querySelector<HTMLElement>("#word-editor")!, {
   locale: "en",
@@ -116,8 +116,6 @@ Provide `onSave(file)` to handle saves from the toolbar or keyboard shortcut. By
 
 Give the container an explicit height. In React or Vue, create the editor after mounting and call `destroy()` on unmount. The current version supports one mounted instance per page.
 
-To build an installable archive from source, run `npm ci && npm pack` in this repository.
-
 ### In the browser
 
 1. Click **Open** to select a local `.docx` or `.doc` file, or choose **New**.
@@ -129,8 +127,8 @@ To build an installable archive from source, run `npm ci && npm pack` in this re
 Use Node.js 20.19+ in the 20.x series or Node.js 22.12+ with npm. GitHub Actions uses Node.js 24.
 
 ```bash
-git clone https://github.com/jenson-zhang-Linghao/hump-office-docx.git
-cd hump-office-docx
+git clone https://github.com/jenson-zhang-Linghao/OwlOffice-docx.git
+cd OwlOffice-docx
 npm ci
 npm run dev
 ```

@@ -19,12 +19,12 @@ const editor = mountWordEditor(container, {
     current.searchParams.set("lang", next);
     window.history.replaceState(window.history.state, "", current);
     document.documentElement.lang = next;
-    document.title = t("hump Word · 开源在线 DOC/DOCX 编辑器");
+    document.title = t("OwlOffice Word · 开源在线 DOC/DOCX 编辑器");
   },
 }, {
   aboutUrl: (language) => language === "en" ? "./en/about/" : "./about/",
 });
-document.title = t("hump Word · 开源在线 DOC/DOCX 编辑器");
+document.title = t("OwlOffice Word · 开源在线 DOC/DOCX 编辑器");
 
 const demo = DEMO_DOCUMENTS.find(({ id }) => id === url.searchParams.get("demo"));
 if (demo) {

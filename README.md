@@ -1,12 +1,12 @@
-# hump Word
+# OwlOffice Word
 
 [English](README.en.md)
 
-hump Word 是一款在浏览器中运行的 Word 文档查看与编辑器。它按纸张页面呈现正文、表格、图片和页眉页脚，支持打开 `.docx` 和未加密的 Word 97–2003 `.doc`，编辑后保存为 `.docx`。
+OwlOffice Word 是一款在浏览器中运行的 Word 文档查看与编辑器。它按纸张页面呈现正文、表格、图片和页眉页脚，支持打开 `.docx` 和未加密的 Word 97–2003 `.doc`，编辑后保存为 `.docx`。
 
 在顶部可切换 **简体中文** 或 **English**。编辑器会记住选择，链接可通过 `?lang=zh-CN` 或 `?lang=en` 指定界面语言。
 
-[在线使用](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN) · [产品介绍](https://jenson-zhang-linghao.github.io/hump-office-docx/about/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
+[在线使用](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=zh-CN) · [产品介绍](https://jenson-zhang-linghao.github.io/OwlOffice-docx/about/) · [在线演示](#在线演示) · [MIT 许可证](LICENSE)
 
 ## 在线演示
 
@@ -14,10 +14,10 @@ hump Word 是一款在浏览器中运行的 Word 文档查看与编辑器。它�
 
 | 示例 | 可以体验 |
 | --- | --- |
-| [目录与大纲](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=toc) | 点击目录项跳到对应标题，也可从 **视图 → 大纲** 打开导航窗格。 |
-| [表格版式](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=table) | 对照单元格的对齐、边距与行高，选中单元格后可使用表格布局工具。 |
-| [批注与修订](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=review) | 查看页边批注和正文修订标记，用 **审阅** 工具在标记之间跳转。 |
-| [页眉、页脚与分节](https://jenson-zhang-linghao.github.io/hump-office-docx/?lang=zh-CN&demo=header) | 查看首页、奇偶页和分节页码，双击页眉或页脚进入编辑。 |
+| [目录与大纲](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=zh-CN&demo=toc) | 点击目录项跳到对应标题，也可从 **视图 → 大纲** 打开导航窗格。 |
+| [表格版式](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=zh-CN&demo=table) | 对照单元格的对齐、边距与行高，选中单元格后可使用表格布局工具。 |
+| [批注与修订](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=zh-CN&demo=review) | 查看页边批注和正文修订标记，用 **审阅** 工具在标记之间跳转。 |
+| [页眉、页脚与分节](https://jenson-zhang-linghao.github.io/OwlOffice-docx/?lang=zh-CN&demo=header) | 查看首页、奇偶页和分节页码，双击页眉或页脚进入编辑。 |
 
 ## 产品功能
 
@@ -76,12 +76,12 @@ flowchart LR
 
 ### 嵌入自己的网站
 
-`@hump-office/word` 提供可挂载的完整编辑器。工具栏、Word 表格编辑、图片、目录、审阅和中英文切换都可在宿主页面内使用。
+`@owloffice/word` 提供可挂载的完整编辑器。工具栏、Word 表格编辑、图片、目录、审阅和中英文切换都可在宿主页面内使用。
 
-在宿主项目中从 npm 安装。
+在本仓库运行 `npm ci && npm pack` 生成安装包，再在宿主项目中安装生成的文件。
 
 ```bash
-npm install @hump-office/word
+npm install /path/to/owloffice-word-*.tgz
 ```
 
 ```html
@@ -90,8 +90,8 @@ npm install @hump-office/word
 ```
 
 ```ts
-import { createWordEditor } from "@hump-office/word";
-import "@hump-office/word/style.css";
+import { createWordEditor } from "@owloffice/word";
+import "@owloffice/word/style.css";
 
 const editor = createWordEditor(document.querySelector<HTMLElement>("#word-editor")!, {
   locale: "zh-CN",
@@ -121,8 +121,6 @@ picker.addEventListener("change", async () => {
 
 挂载容器需要明确的高度。React 或 Vue 应在 DOM 挂载后创建编辑器，并在组件卸载时调用 `destroy()`。当前每个页面可同时挂载一个实例。
 
-从源码生成安装包时，在本仓库运行 `npm ci && npm pack`。
-
 ### 在线使用
 
 1. 点击 **打开**，选择本地 `.docx` 或 `.doc`，也可以点击 **新建**。
@@ -134,8 +132,8 @@ picker.addEventListener("change", async () => {
 需要 Node.js 20.19 或更新的 20.x 版本，或 Node.js 22.12 及以上版本，以及 npm。GitHub Actions 使用 Node.js 24。
 
 ```bash
-git clone https://github.com/jenson-zhang-Linghao/hump-office-docx.git
-cd hump-office-docx
+git clone https://github.com/jenson-zhang-Linghao/OwlOffice-docx.git
+cd OwlOffice-docx
 npm ci
 npm run dev
 ```

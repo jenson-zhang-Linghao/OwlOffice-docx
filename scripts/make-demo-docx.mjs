@@ -195,7 +195,7 @@ const filler = (n) =>
   );
 
 const body = [
-  p("hump Word 演示文档", { bold: true, size: 36, align: "center", color: "1F4E79" }),
+  p("OwlOffice Word 演示文档", { bold: true, size: 36, align: "center", color: "1F4E79" }),
   p(""),
   p("你好！这是一份用于预览效果的演示 Word 文件，已加入表格并做成多页。", { size: 24 }),
   p("本编辑器在浏览器中按页绘制 .docx，支持中西文混排、表格与图片等常见版式。", { size: 24 }),

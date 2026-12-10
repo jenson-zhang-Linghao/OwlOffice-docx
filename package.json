@@ -1,13 +1,13 @@
 {
-  "name": "@hump-office/word",
+  "name": "@owloffice/word",
   "version": "0.2.0",
   "type": "module",
   "description": "Embeddable browser Word document editor with DOC/DOCX import, DOCX export, and table editing",
   "license": "MIT",
-  "homepage": "https://jenson-zhang-linghao.github.io/hump-office-docx/about/",
+  "homepage": "https://jenson-zhang-linghao.github.io/OwlOffice-docx/about/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jenson-zhang-Linghao/hump-office-docx.git"
+    "url": "git+https://github.com/jenson-zhang-Linghao/OwlOffice-docx.git"
   },
   "keywords": [
     "word",
