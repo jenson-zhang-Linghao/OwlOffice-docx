@@ -24,7 +24,7 @@ export class DocxPackage {
           return;
         }
         if (path.startsWith("word/media/") || path.startsWith("word/embeddings/") ||
-          /\.(?:png|jpe?g|gif|bmp|webp|tiff?|svg|emf|wmf|ico)$/i.test(path)) {
+          /\.(?:png|jpe?g|jpe|jfif|gif|bmp|dib|webp|tiff?|svg|emf|wmf|ico|avif|heic|heif|jp2|j2k|j2c|jpc)$/i.test(path)) {
           pkg.media.set(path, await file.async("base64"));
         }
       }),

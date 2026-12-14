@@ -1,3 +1,4 @@
+import type { Drawing } from "../../../model/inline/Drawing";
 import { Numbering } from "../../../model/style/Numbering";
 import { StyleSheet } from "../../../model/style/StyleSheet";
 import { DocxPackage } from "../ooxml/DocxPackage";
@@ -7,7 +8,10 @@ import { RelationshipParser } from "./RelationshipParser";
 import type { ThemeFonts } from "./ThemeFonts";
 import type { StoryParser } from "./story/StoryParser";
 
+export type PendingPictures = Map<string, { kind: string; base64: string; drawings: Drawing[] }>;
+
 export class ParseContext {
+  pendingPictures?: PendingPictures;
   relationships = new Map<string, string>();
   styles = new StyleSheet();
   numbering = new Numbering();
@@ -34,6 +38,7 @@ export class ParseContext {
    */
   forkForPart(partPath: string): ParseContext {
     const next = new ParseContext(this.pack, partPath);
+    next.pendingPictures = this.pendingPictures;
     next.styles = this.styles;
     next.numbering = this.numbering;
     next.units = this.units;

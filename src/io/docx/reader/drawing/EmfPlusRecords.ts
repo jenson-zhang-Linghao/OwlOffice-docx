@@ -19,6 +19,7 @@ export function formatNumbers(values: readonly number[]): string {
 }
 
 export function transform(matrix: Matrix): string {
+  if (matrix.some(n => !Number.isFinite(n) || Math.abs(n) > 1e12)) throw new RangeError("Invalid metafile transform");
   return `matrix(${formatNumbers(matrix)})`;
 }
 
@@ -40,6 +41,7 @@ export class EmfRecord {
   get size(): number { return this.bytes.length; }
   u8(at: number): number { return this.view.getUint8(at); }
   u16(at: number): number { return this.view.getUint16(at, true); }
+  i16(at: number): number { return this.view.getInt16(at, true); }
   u32(at: number): number { return this.view.getUint32(at, true); }
   i32(at: number): number { return this.view.getInt32(at, true); }
 

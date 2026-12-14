@@ -1,3 +1,4 @@
+import { picturePreview } from "../../image/PicturePreview";
 import { Document } from "../../../model/document/Document";
 import { HeaderFooterResolver } from "../../../layout/page/HeaderFooterResolver";
 import { DocxPackage } from "../ooxml/DocxPackage";
@@ -7,7 +8,7 @@ import { CorePropsParser } from "./CorePropsParser";
 import { DocumentParser } from "./DocumentParser";
 import { HeaderFooterParser } from "./header-footer/HeaderFooterParser";
 import { NumberingParser } from "./NumberingParser";
-import { ParseContext } from "./ParseContext";
+import { ParseContext, type PendingPictures } from "./ParseContext";
 import { RelationshipParser } from "./RelationshipParser";
 import { StoryParser } from "./story/StoryParser";
 import { ReviewParser } from "./review/ReviewParser";
@@ -26,10 +27,22 @@ export class DocxReader {
 
   async read(data: ArrayBuffer): Promise<Document> {
     const pack = await DocxPackage.open(data);
-    return this.readPackage(pack);
+    const pending: PendingPictures = new Map();
+    const document = this.readPackage(pack, pending);
+    // Decode only referenced media, once per part. Limit peak memory to one worker at a time.
+    for (const { kind, base64, drawings } of pending.values()) {
+      if (drawings.every(d => d.url)) continue;
+      try {
+        const { display } = await picturePreview(kind, base64);
+        for (const drawing of drawings) drawing.url ??= display;
+      } catch {
+        // Leave the original source intact for the placeholder and DOCX export.
+      }
+    }
+    return document;
   }
 
-  readPackage(pack: DocxPackage): Document {
+  readPackage(pack: DocxPackage, pending?: PendingPictures): Document {
     const root = this.relationships.parse(pack.xml("_rels/.rels"));
     const mainPath = root.byType.get("officeDocument") ?? "word/document.xml";
     const documentXml = pack.xml(mainPath);
@@ -39,6 +52,7 @@ export class DocxReader {
     const relationships = this.relationships.parse(pack.xml(relsPathFor(mainPath)), mainPath);
     const part = (type: string, fallback = `word/${type}.xml`) => relationships.byType.get(type) ?? fallback;
     const ctx = new ParseContext(pack, mainPath);
+    ctx.pendingPictures = pending;
     ctx.relationships = relationships.byId;
     const settings = this.settings.parse(pack.xml(part("settings")));
     const themeXml = pack.xml(part("theme", "word/theme/theme1.xml"));

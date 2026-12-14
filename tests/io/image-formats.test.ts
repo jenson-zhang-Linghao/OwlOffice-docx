@@ -1,3 +1,6 @@
+import { DEFLATE, GROUP3, GROUP4, LZW, MULTI, ROTATED } from "../fixtures/tiff";
+import { readInlinePicture } from "../../src/io/doc/DocPictures";
+import { drawingFromFile } from "../../src/edit/PictureFile";
 import { describe, expect, it } from "vitest";
 import { Drawing } from "../../src/model/inline/Drawing";
 import { Document } from "../../src/model/document/Document";
@@ -5,7 +8,7 @@ import { Paragraph } from "../../src/model/block/Paragraph";
 import { Block } from "../../src/model/block/Block";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
-import { bytesToBase64, resolveImage } from "../../src/io/docx/reader/drawing/RasterImage";
+import { base64ToBytes, bytesToBase64, resolveImage } from "../../src/io/docx/reader/drawing/RasterImage";
 import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -45,6 +48,32 @@ describe("图片格式", () => {
     expect(resolveImage("emf", emfPlusWithBitmap(0x40ff)).display).toBeUndefined();
   });
 
+  it.each(["wmf", "emf"] as const)("纯矢量 %s 预览还原画刷和坐标，并保留原件", async (kind) => {
+    // 32 × 32 canvas with a red brush, rectangle and additional drawing records.
+    const data = kind === "wmf"
+      ? "AQAJAAADQAAAAAEACgAAAAAABAAAAAMBCAAFAAAACwIAAAAABQAAAAwCIAAgAAcAAAD8AgAA/wAAAAAABAAAAC0BAAAHAAAAGwQgACAAAAAAAAoAAAAkAwMAAAAAABAAAAAQABAABQAAABQCAAAMAAUAAAATAhQADAADAAAAAAA="
+      : "AQAAAFgAAAAAAAAAAAAAAB8AAAAfAAAAAAAAAAAAAABPAwAATwMAACBFTUYAAAEAwAAAAAYAAAACAAAAAAAAAAAAAAAAAAAAgAcAADgEAAD8AQAAHgEAACcAAAAYAAAAAQAAAAAAAAD/AAAAAAAAACUAAAAMAAAAAQAAACsAAAAYAAAAAAAAAAAAAAAgAAAAIAAAACoAAAAYAAAACgAAAAoAAAASAAAAEgAAAA4AAAAUAAAAAAAAAAAAAAAUAAAA";
+    const resolved = resolveImage(kind, data);
+    expect(resolved.display).toMatch(/^data:image\/svg\+xml;base64,/);
+    const svg = atob(resolved.display!.split(",")[1]);
+    expect(svg).toContain('viewBox="0 0 32 32"');
+    expect(svg).toContain('<rect x="0" y="0" width="32" height="32" fill="#ff0000"');
+    if (kind === "wmf") {
+      expect(svg).toContain('<polygon points="0 0 16 0 16 16"');
+      expect(svg).toContain('d="M12 0 L12 20"');
+    } else {
+      expect(svg).toContain('<ellipse cx="14" cy="14" rx="4" ry="4"');
+    }
+    const image = new Drawing();
+    image.url = resolved.display;
+    image.sourceUrl = resolved.source;
+    const saved = await savePicture(image);
+    expect(saved.mediaBase64(`word/media/image1.${kind}`)).toBe(data);
+    expect(saved.xml("word/document.xml")).not.toContain("svgBlip");
+    const broken = bytesToBase64(base64ToBytes(data).slice(0, -3));
+    expect(resolveImage(kind, broken).display).toBeUndefined();
+  });
+
   it("未压缩 TIFF 转成可显示的位图", () => {
     const tiff = tiffRedPixel();
     const resolved = resolveImage("tiff", tiff);
@@ -53,7 +82,91 @@ describe("图片格式", () => {
     expect(bmpPixel(resolved.display!, 0, 0)).toEqual([0, 0, 255]);
   });
 
-  it("VML imagedata 和 Choice 里的绘图都能读到", () => {
+  it.each([LZW, DEFLATE, MULTI])("压缩 TIFF 读取首帧并保留完整原图 %#", (data) => {
+    const resolved = resolveImage("tif", data);
+    expect(resolved.source).toBe(`data:image/tiff;base64,${data}`);
+    expect(bmpSize(resolved.display!)).toEqual({ width: 16, height: 8 });
+    expect(bmpPixel(resolved.display!, 0, 0)).toEqual([0, 0, 255]);
+    expect(bmpPixel(resolved.display!, 15, 7)).toEqual([0, 255, 0]);
+  });
+
+  it.each([GROUP3, GROUP4])("CCITT 传真图保留黑白极性 %#", (data) => {
+    const resolved = resolveImage("tiff", data);
+    expect(bmpBytes(resolved.display!)[28]).toBe(1);
+    expect(bmpPixel(resolved.display!, 0, 0)).toEqual([0, 0, 0]);
+    expect(bmpPixel(resolved.display!, 15, 7)).toEqual([255, 255, 255]);
+  });
+
+  it("没有 MIME 和扩展名时按文件头识别，按旋转后的尺寸插入", async () => {
+    const drawing = await drawingFromFile(new File([base64ToBytes(ROTATED)], "scan"), 100, 100);
+    expect(drawing).toMatchObject({ width: 8, height: 16, sourceUrl: `data:image/tiff;base64,${ROTATED}` });
+    expect(bmpPixel(drawing.url!, 0, 0)).toEqual([0, 0, 255]);
+    expect(bmpPixel(drawing.url!, 0, 15)).toEqual([0, 255, 0]);
+  });
+
+  it("DOC 内嵌的 TIFF 记录与 DOCX 共用解码器", async () => {
+    const data = base64ToBytes(LZW);
+    const picture = await docPicture(data, 0xf029, 0x6e4, 17);
+    expect(picture?.sourceUrl).toBe(`data:image/tiff;base64,${LZW}`);
+    expect(bmpPixel(picture!.url!, 0, 0)).toEqual([0, 0, 255]);
+  });
+
+  it.each([[0x7a8, 17], [0x7a9, 33]])("DOC 的 DIB 记录支持不同长度的标识符 %#", async (instance, prefix) => {
+    const dib = redDib();
+    const drawing = await docPicture(dib, 0xf01f, instance, prefix);
+    expect(drawing?.url).toMatch(/^data:image\/bmp;base64,/);
+    expect(bmpPixel(drawing!.url!, 1, 0)).toEqual([0, 0, 255]);
+    expect(bmpBytes(drawing!.sourceUrl!).slice(14)).toEqual(dib);
+    const saved = await savePicture(drawing!);
+    expect(saved.xml("[Content_Types].xml")).toContain('Extension="bmp" ContentType="image/bmp"');
+    expect(base64ToBytes(saved.mediaBase64("word/media/image1.bmp")!).slice(14)).toEqual(dib);
+  });
+
+  it("无 MIME 的 DIB 插入时补齐 BMP 文件头，拒绝截断的数据", async () => {
+    const dib = redDib();
+    const drawing = await drawingFromFile(new File([dib], "logo.DIB"), 100, 100);
+    expect(drawing).toMatchObject({ width: 2, height: 2 });
+    expect(bmpPixel(drawing.url!, 1, 1)).toEqual([0, 0, 255]);
+    await expect(drawingFromFile(new File([dib.slice(0, 51)], "bad.dib"), 100, 100)).rejects.toThrow();
+  });
+
+  it.each([
+    ["avif", "avif", "image/avif"], ["ico", "ico", "image/x-icon"],
+    ["jfif", "jpg", "image/jpeg"], ["heic", "heic", "image/heic"],
+    ["heif", "heif", "image/heif"], ["jp2", "jp2", "image/jp2"],
+  ])("保存 %s 时使用匹配的扩展名和内容类型", async (input, ext, mime) => {
+    const drawing = new Drawing();
+    const resolved = resolveImage(input, "AAAA");
+    drawing.sourceUrl = resolved.source;
+    drawing.url = resolved.display;
+    const saved = await savePicture(drawing);
+    expect(saved.mediaBase64(`word/media/image1.${ext}`)).toBe("AAAA");
+    expect(saved.xml("[Content_Types].xml")).toContain(`Extension="${ext}" ContentType="${mime}"`);
+  });
+
+  it("EMF+ 生成的 SVG 预览不当作独立的矢量原件写入", async () => {
+    const drawing = new Drawing();
+    const emf = emfPlusWithBitmap(0x400a);
+    const resolved = resolveImage("emf", emf);
+    drawing.sourceUrl = resolved.source;
+    drawing.url = resolved.display;
+    const saved = await savePicture(drawing);
+    expect(saved.mediaBase64("word/media/image1.emf")).toBe(emf);
+    expect(saved.xml("word/document.xml")).not.toContain("svgBlip");
+  });
+
+  it("损坏、尺寸过大或不支持的 TIFF 仅保留原件，直接插入时报告失败", async () => {
+    const huge = base64ToBytes(tiffRedPixel());
+    new DataView(huge.buffer).setUint32(18, 0xffffffff, true);
+    const unknown = base64ToBytes(tiffRedPixel());
+    new DataView(unknown.buffer).setUint16(54, 54321, true);
+    for (const data of [bytesToBase64(huge), bytesToBase64(unknown), LZW.slice(0, 32)]) {
+      expect(resolveImage("tiff", data)).toEqual({ source: `data:image/tiff;base64,${data}` });
+      await expect(drawingFromFile(new File([base64ToBytes(data)], "bad.TIF"), 100, 100)).rejects.toThrow();
+    }
+  });
+
+  it("VML 和 Choice 里的绘图能读取，写回保留 SVG 原图和 PNG 兼容预览", async () => {
     const pack = DocxPackage.fromParts({
       texts: {
         "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?>
@@ -106,6 +219,13 @@ describe("图片格式", () => {
     expect(svg?.url?.startsWith("data:image/svg+xml;base64,")).toBe(true);
     expect(svg?.sourceUrl?.startsWith("data:image/png;base64,")).toBe(true);
     expect(document.paragraphs.toArray()[1].getFullText()).toBe("");
+    const saved = await DocxPackage.open(await new DocxWriter().write(document));
+    expect(saved.xml("word/document.xml")).toContain("asvg:svgBlip");
+    expect(saved.xml("[Content_Types].xml")).toContain("image/svg+xml");
+    const reopened = new DocxReader().readPackage(saved);
+    const restored = reopened.paragraphs.toArray()[1].blocks[0].drawing!;
+    expect(restored.url).toBe(svg!.url);
+    expect(restored.sourceUrl).toBe(svg!.sourceUrl);
   });
 
   it("写回优先保存原始 EMF，而不是抽出来的位图", async () => {
@@ -126,6 +246,30 @@ describe("图片格式", () => {
     expect(pack.xml("[Content_Types].xml")).toContain("image/x-emf");
   });
 });
+
+function docPicture(data: Uint8Array, type: number, instance: number, prefix: number) {
+  const stream = new Uint8Array(68 + 8 + 8 + prefix + data.length);
+  const view = new DataView(stream.buffer);
+  view.setUint32(0, stream.length, true);
+  view.setUint16(4, 68, true);
+  view.setUint16(6, 0x64, true);
+  view.setUint16(70, 0xf004, true);
+  view.setUint16(76, instance << 4, true);
+  view.setUint16(78, type, true);
+  view.setUint32(80, data.length + prefix, true);
+  stream.set(data, 84 + prefix);
+  return readInlinePicture(stream, new Uint8Array(), 0);
+}
+
+async function savePicture(drawing: Drawing): Promise<DocxPackage> {
+  const document = new Document();
+  const paragraph = new Paragraph(1);
+  const block = new Block();
+  block.drawing = drawing;
+  paragraph.addBlock(block);
+  document.addParagraph(paragraph);
+  return DocxPackage.open(await new DocxWriter().write(document));
+}
 
 function emfPlusWithBitmap(type: number): string {
   const plus = (type: number, flags: number, data: Uint8Array) => {
@@ -166,7 +310,7 @@ function emfPlusWithBitmap(type: number): string {
   return bytesToBase64(file);
 }
 
-function emfWithRedSquare(): string {
+function redDib() {
   const dib = new Uint8Array(56);
   const view = new DataView(dib.buffer);
   view.setUint32(0, 40, true);
@@ -177,6 +321,11 @@ function emfWithRedSquare(): string {
   for (const at of [40, 43, 48, 51]) {
     dib[at + 2] = 255;
   }
+  return dib;
+}
+
+function emfWithRedSquare(): string {
+  const dib = redDib();
   const record = new Uint8Array(136);
   const rec = new DataView(record.buffer);
   rec.setUint32(0, 81, true);
@@ -251,8 +400,13 @@ function bmpPixel(dataUrl: string, x: number, yFromTop: number): number[] {
   const width = view.getInt32(18, true);
   const height = Math.abs(view.getInt32(22, true));
   const offset = view.getUint32(10, true);
-  const row = Math.floor((width * 24 + 31) / 32) * 4;
+  const depth = view.getUint16(28, true);
+  const row = Math.ceil(width * depth / 32) * 4;
   const y = height - 1 - yFromTop;
+  if (depth === 1) {
+    const index = (bytes[offset + y * row + (x >> 3)] >> (7 - (x & 7))) & 1;
+    return Array.from(bytes.subarray(54 + index * 4, 57 + index * 4));
+  }
   const at = offset + y * row + x * 3;
   return [bytes[at], bytes[at + 1], bytes[at + 2]];
 }

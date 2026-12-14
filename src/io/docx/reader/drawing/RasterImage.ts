@@ -1,36 +1,45 @@
 /** 把 Word 媒体转成浏览器能画的 data URL，并保留原始字节供写回。 */
+import { browserImageMime, imageExtension, needsPicturePreview, pictureKind } from "../../../ImageFormat";
 import { readEmfPlusPreview } from "./EmfPlusPreview";
+import { metafilePreview } from "./MetafilePreview";
+import { tiffPreview } from "./TiffPreview";
 
 export interface ResolvedImage {
+  size?: { width: number; height: number };
   /** 画布使用。可包含从 EMF+ 绘图指令生成的 SVG。 */
   display?: string;
   /** 写回使用，保持 docx 里的原始格式。 */
   source: string;
 }
 
-const NATIVE: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  bmp: "image/bmp",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  avif: "image/avif",
-  ico: "image/x-icon",
-};
+// Base64 prefixes of the little- and big-endian TIFF signatures.
+export function hasTiffHeader(base64: string): boolean {
+  return base64.startsWith("SUkqA") || base64.startsWith("TU0AK");
+}
 
 export function resolveImage(ext: string, base64: string): ResolvedImage {
-  const kind = ext.toLowerCase().replace(/^\./, "");
+  const kind = hasTiffHeader(base64) ? "tiff" : pictureKind(ext, base64);
   const source = imageSourceUrl(kind, base64);
-  const native = NATIVE[kind];
+  const native = browserImageMime(kind);
   if (native) {
-    return { display: dataUrl(native, base64), source };
+    return { display: source, source };
   }
+  if (needsPicturePreview(kind)) return { source };
   const bytes = base64ToBytes(base64);
   const sniffed = sniffImage(bytes);
   if (sniffed) {
     return { display: sniffed, source };
+  }
+  if (kind === "dib") {
+    // A DOC stores a packed DIB without the 14-byte BMP file header.
+    if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
+      const bmp = dataUrl("image/bmp", base64);
+      return { display: bmp, source: bmp };
+    }
+    const info = dibInfo(bytes, 0);
+    if (!info) return { source };
+    const bmp = bmpDataUrl(bytes);
+    return { display: bmp, source: bmp, size: { width: info.width, height: info.height } };
   }
   if (kind === "emf") {
     const preview = readEmfPlusPreview(bytes);
@@ -39,9 +48,15 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
       return { display, source };
     }
   }
-  if (kind === "tif" || kind === "tiff") {
-    const tiff = tiffDib(bytes);
-    return tiff ? { display: bmpDataUrl(tiff), source } : { source };
+  if (kind === "emf" || kind === "wmf") {
+    const svg = metafilePreview(kind, bytes);
+    if (svg) return { display: dataUrl("image/svg+xml", bytesToBase64(new TextEncoder().encode(svg))), source };
+  }
+  if (kind === "tiff") {
+    const preview = tiffPreview(bytes);
+    if (!preview) return { source };
+    const { bmp, width, height } = preview;
+    return { display: dataUrl("image/bmp", bytesToBase64(bmp)), size: { width, height }, source };
   }
   const embedded = embeddedBitmap(bytes);
   if (embedded.display) {
@@ -51,10 +66,11 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
 }
 
 export function imageSourceUrl(ext: string, base64: string): string {
-  return dataUrl(sourceMime(ext), base64);
+  const kind = imageExtension(ext);
+  return dataUrl(browserImageMime(kind) ?? `image/${kind || "png"}`, base64);
 }
 
-export function base64ToBytes(data: string): Uint8Array {
+export function base64ToBytes(data: string): Uint8Array<ArrayBuffer> {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -70,19 +86,6 @@ export function bytesToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + step));
   }
   return btoa(binary);
-}
-
-function sourceMime(ext: string): string {
-  if (ext === "jpg") {
-    return "image/jpeg";
-  }
-  if (ext === "svg") {
-    return "image/svg+xml";
-  }
-  if (ext === "tif") {
-    return "image/tiff";
-  }
-  return NATIVE[ext] ?? `image/${ext || "png"}`;
 }
 
 function dataUrl(mime: string, base64: string): string {
@@ -109,7 +112,7 @@ function embeddedBitmap(bytes: Uint8Array): { dib?: Uint8Array; display?: string
   let bestPixels = 0;
   let display: string | undefined;
   const consider = (dib: Uint8Array | undefined) => {
-    if (!dib || dib.length < 40) {
+    if (!dib || !dibInfo(dib, 0)) {
       return;
     }
     const pixels = Math.abs(readI32(dib, 4)) * Math.abs(readI32(dib, 8));
@@ -169,116 +172,46 @@ function stretchBitmap(bytes: Uint8Array, record: number): { dib?: Uint8Array; d
   return { dib };
 }
 
+/** Support packed BMP core, info, V4 and V5 headers. Inline V4/V5 masks are already part of the header. */
+function dibInfo(bytes: Uint8Array, at: number) {
+  const header = readU32(bytes, at);
+  if (![12, 40, 52, 56, 108, 124].includes(header) || at + header > bytes.length) return;
+  const core = header === 12;
+  const width = core ? readU16(bytes, at + 4) : readI32(bytes, at + 4);
+  const height = core ? readU16(bytes, at + 6) : Math.abs(readI32(bytes, at + 8));
+  const planes = readU16(bytes, at + (core ? 8 : 12));
+  const bits = readU16(bytes, at + (core ? 10 : 14));
+  const compression = core ? 0 : readU32(bytes, at + 16);
+  const colors = core ? 0 : readU32(bytes, at + 32);
+  if (planes !== 1 || width < 1 || height < 1 || width > 32767 || height > 32767 || width * height > 25_000_000) return;
+  if (![1, 4, 8, 16, 24, 32].includes(bits) || (compression !== 0 && !(compression === 3 && (bits === 16 || bits === 32)))) return;
+  if (bits <= 8 && colors > (1 << bits)) return;
+  const entries = colors || (bits <= 8 ? 1 << bits : 0);
+  const masks = compression === 3 && header === 40 ? 12 : 0;
+  const offset = header + masks + entries * (core ? 3 : 4);
+  const length = offset + Math.ceil(width * bits / 32) * 4 * height;
+  if (at + length > bytes.length) return;
+  return { width, height, offset, length };
+}
+
 function scanDib(bytes: Uint8Array): Uint8Array | undefined {
   let best: Uint8Array | undefined;
   let bestPixels = 0;
   for (let i = 0; i + 40 < bytes.length; i += 1) {
-    if (readU32(bytes, i) !== 40) {
-      continue;
-    }
-    const width = readI32(bytes, i + 4);
-    const height = Math.abs(readI32(bytes, i + 8));
-    const planes = readU16(bytes, i + 12);
-    const bitCount = readU16(bytes, i + 14);
-    const compression = readU32(bytes, i + 16);
-    if (planes !== 1 || width < 1 || width > 8000 || height < 1 || height > 8000) {
-      continue;
-    }
-    if (![1, 4, 8, 24, 32].includes(bitCount) || (compression !== 0 && compression !== 3)) {
-      continue;
-    }
-    const palette = paletteBytes(bitCount, compression, readU32(bytes, i + 32));
-    const row = Math.floor((bitCount * width + 31) / 32) * 4;
-    const total = 40 + palette + row * height;
-    if (i + total > bytes.length) {
-      continue;
-    }
-    const pixels = width * height;
-    if (pixels > bestPixels) {
-      bestPixels = pixels;
-      best = bytes.slice(i, i + total);
+    if (bytes[i] !== 40 && bytes[i] !== 108 && bytes[i] !== 124) continue;
+    const info = dibInfo(bytes, i);
+    if (info && info.width * info.height > bestPixels) {
+      bestPixels = info.width * info.height;
+      best = bytes.subarray(i, i + info.length);
     }
   }
   return best;
 }
 
-function paletteBytes(bitCount: number, compression: number, colorsUsed: number): number {
-  if (bitCount <= 8) {
-    const colors = colorsUsed === 0 ? 1 << bitCount : colorsUsed;
-    return colors * 4;
-  }
-  return compression === 3 ? 12 : 0;
-}
-
-function tiffDib(bytes: Uint8Array): Uint8Array | undefined {
-  const le = bytes[0] === 0x49 && bytes[1] === 0x49;
-  const be = bytes[0] === 0x4d && bytes[1] === 0x4d;
-  if ((!le && !be) || readU16At(bytes, 2, le) !== 42) {
-    return undefined;
-  }
-  const tags = readIfd(bytes, readU32At(bytes, 4, le), le);
-  const width = tagValue(tags, 256);
-  const height = tagValue(tags, 257);
-  const compression = tagValue(tags, 259) ?? 1;
-  const photo = tagValue(tags, 262) ?? 2;
-  const spp = tagValue(tags, 277) ?? (photo === 2 ? 3 : 1);
-  if (!width || !height || compression !== 1 || (photo !== 2 && photo !== 1) || spp < 1 || spp > 4) {
-    return undefined;
-  }
-  const strips = tagValues(bytes, tags.get(273), le);
-  const counts = tagValues(bytes, tags.get(279), le);
-  if (!strips.length || strips.length !== counts.length) {
-    return undefined;
-  }
-  const rowsPerStrip = tagValue(tags, 278) ?? height;
-  const bgr = new Uint8Array(width * height * 3);
-  let row = 0;
-  for (let strip = 0; strip < strips.length; strip += 1) {
-    const src = bytes.subarray(strips[strip], strips[strip] + counts[strip]);
-    const rows = Math.min(rowsPerStrip, height - row);
-    for (let y = 0; y < rows; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const sample = (y * width + x) * spp;
-        const red = photo === 2 ? src[sample] ?? 0 : src[sample] ?? 0;
-        const green = photo === 2 ? src[sample + 1] ?? red : red;
-        const blue = photo === 2 ? src[sample + 2] ?? red : red;
-        const at = ((row + y) * width + x) * 3;
-        bgr[at] = blue;
-        bgr[at + 1] = green;
-        bgr[at + 2] = red;
-      }
-    }
-    row += rows;
-  }
-  return dib24(width, height, bgr, true);
-}
-
-function dib24(width: number, height: number, bgrTopDown: Uint8Array, topDown: boolean): Uint8Array {
-  const row = Math.floor((width * 24 + 31) / 32) * 4;
-  const header = new Uint8Array(40);
-  writeU32(header, 0, 40);
-  writeI32(header, 4, width);
-  writeI32(header, 8, height);
-  writeU16(header, 12, 1);
-  writeU16(header, 14, 24);
-  const bits = new Uint8Array(row * height);
-  for (let y = 0; y < height; y += 1) {
-    const srcY = topDown ? y : height - 1 - y;
-    const destY = height - 1 - srcY;
-    bits.set(bgrTopDown.subarray(srcY * width * 3, (srcY + 1) * width * 3), destY * row);
-  }
-  const dib = new Uint8Array(40 + bits.length);
-  dib.set(header, 0);
-  dib.set(bits, 40);
-  return dib;
-}
-
 function bmpFile(dib: Uint8Array): Uint8Array {
-  const headerSize = readU32(dib, 0);
-  const bitCount = readU16(dib, 14);
-  const compression = readU32(dib, 16);
-  const colors = readU32(dib, 32);
-  const pixelOffset = 14 + headerSize + paletteBytes(bitCount, compression, colors);
+  const info = dibInfo(dib, 0);
+  if (!info) throw new Error("Invalid packed bitmap");
+  const pixelOffset = 14 + info.offset;
   const file = new Uint8Array(14 + dib.length);
   file[0] = 0x42;
   file[1] = 0x4d;
@@ -286,59 +219,6 @@ function bmpFile(dib: Uint8Array): Uint8Array {
   writeU32(file, 10, pixelOffset);
   file.set(dib, 14);
   return file;
-}
-
-interface TiffTag {
-  type: number;
-  count: number;
-  value: number;
-}
-
-function readIfd(bytes: Uint8Array, offset: number, le: boolean): Map<number, TiffTag> {
-  const tags = new Map<number, TiffTag>();
-  if (offset + 2 > bytes.length) {
-    return tags;
-  }
-  const count = readU16At(bytes, offset, le);
-  for (let i = 0; i < count; i += 1) {
-    const entry = offset + 2 + i * 12;
-    if (entry + 12 > bytes.length) {
-      break;
-    }
-    tags.set(readU16At(bytes, entry, le), {
-      type: readU16At(bytes, entry + 2, le),
-      count: readU32At(bytes, entry + 4, le),
-      value: readU32At(bytes, entry + 8, le),
-    });
-  }
-  return tags;
-}
-
-function tagValue(tags: Map<number, TiffTag>, id: number): number | undefined {
-  const tag = tags.get(id);
-  if (!tag) {
-    return undefined;
-  }
-  if (tag.type === 3 && tag.count === 1) {
-    return tag.value & 0xffff;
-  }
-  return tag.value;
-}
-
-function tagValues(bytes: Uint8Array, tag: TiffTag | undefined, le: boolean): number[] {
-  if (!tag) {
-    return [];
-  }
-  const width = tag.type === 3 ? 2 : 4;
-  if (tag.count === 1) {
-    return [tag.type === 3 ? tag.value & 0xffff : tag.value];
-  }
-  const values: number[] = [];
-  for (let i = 0; i < tag.count; i += 1) {
-    const at = tag.value + i * width;
-    values.push(width === 2 ? readU16At(bytes, at, le) : readU32At(bytes, at, le));
-  }
-  return values;
 }
 
 function readU16(bytes: Uint8Array, offset: number): number {
@@ -353,32 +233,9 @@ function readI32(bytes: Uint8Array, offset: number): number {
   return readU32(bytes, offset) | 0;
 }
 
-function readU16At(bytes: Uint8Array, offset: number, le: boolean): number {
-  if (offset + 2 > bytes.length) {
-    return 0;
-  }
-  return le ? readU16(bytes, offset) : (bytes[offset] << 8) | bytes[offset + 1];
-}
-
-function readU32At(bytes: Uint8Array, offset: number, le: boolean): number {
-  if (offset + 4 > bytes.length) {
-    return 0;
-  }
-  return le ? readU32(bytes, offset) : ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
-}
-
-function writeU16(bytes: Uint8Array, offset: number, value: number): void {
-  bytes[offset] = value & 0xff;
-  bytes[offset + 1] = (value >> 8) & 0xff;
-}
-
 function writeU32(bytes: Uint8Array, offset: number, value: number): void {
   bytes[offset] = value & 0xff;
   bytes[offset + 1] = (value >> 8) & 0xff;
   bytes[offset + 2] = (value >> 16) & 0xff;
   bytes[offset + 3] = (value >> 24) & 0xff;
-}
-
-function writeI32(bytes: Uint8Array, offset: number, value: number): void {
-  writeU32(bytes, offset, value >>> 0);
 }

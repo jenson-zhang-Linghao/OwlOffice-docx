@@ -1,3 +1,4 @@
+import { PICTURE_ACCEPT } from "../io/ImageFormat";
 import { currentLocale, setLocale, t, type Locale } from "../ui/locale.js";
 import { DocReader } from "../io/doc/DocReader";
 import { DocxReader } from "../io/docx/reader/DocxReader";
@@ -57,8 +58,8 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
   app.innerHTML = `
     <div data-word-slot="ribbon"></div>
     <input data-word-slot="file" type="file" accept=".doc,.docx" hidden />
-    <input data-word-slot="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
-    <input data-word-slot="replace-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml" hidden />
+    <input data-word-slot="image" type="file" accept="${PICTURE_ACCEPT}" hidden />
+    <input data-word-slot="replace-image" type="file" accept="${PICTURE_ACCEPT}" hidden />
     <div data-word-slot="open-feedback" class="ho-word-open-feedback" role="status" hidden></div>
     <div class="ho-word-open-progress" role="status" hidden>
       <strong>${t("正在打开文档…")}</strong>
@@ -215,6 +216,11 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     formatState: () => workspace.formatState(documentCaption()),
   }, overlays);
   const unsubscribeUi = workspace.onUi((revealTableLayout) => ribbon.sync(revealTableLayout));
+  workspace.onPictureReadError = (error) => {
+    if (signal.aborted) return;
+    ribbon.showPictureFeedback(t("无法读取图片，请检查文件是否损坏或格式是否受支持。"));
+    options.onError?.(error);
+  };
   workspace.onFindRequest((replace) => ribbon.openFind(replace));
   const unsubscribeSave = workspace.onSave(() => { void saveFile(); });
   syncLanguage();
@@ -303,7 +309,7 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     replaceImageTarget = undefined;
     replaceImageInput.value = "";
     if (file && !await workspace.replacePictureFile(file, target) && !signal.aborted) {
-      ribbon.showPictureFeedback(t("无法更改图片，请确认原图片仍处于选中状态。"));
+      ribbon.showPictureFeedback(t("无法更改图片，请检查文件格式并确认原图片仍处于选中状态。"));
     }
   }, { signal });
 

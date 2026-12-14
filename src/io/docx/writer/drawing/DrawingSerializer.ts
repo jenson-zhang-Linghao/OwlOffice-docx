@@ -32,8 +32,16 @@ export class DrawingSerializer {
     }
     const xfrm = this.xfrmAttrs(drawing);
     const format = pictureFormatXml(drawing.pictureAppearance);
+    // Word stores an SVG in the blip extension alongside a raster fallback.
+    // An SVG rendered from EMF+ is only a preview and must not replace its source.
+    const svgId = drawing.url?.startsWith("data:image/svg+xml;base64,") &&
+      /^data:image\/(?:png|jpeg|bmp|gif|webp);base64,/.test(source ?? "")
+      ? assets.embedImage(drawing.url) : undefined;
+    const svg = svgId
+      ? `<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${svgId}"/></a:ext></a:extLst>`
+      : "";
     const locks = `<a:picLocks noChangeAspect="${drawing.lockAspect ? 1 : 0}"/>`;
-    const graphic = `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr>${locks}</pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}">${format.blip}</a:blip>${format.crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfrm}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>${format.geometry}${format.properties}</pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const graphic = `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr>${locks}</pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}">${format.blip}${svg}</a:blip>${format.crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm${xfrm}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>${format.geometry}${format.properties}</pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     const body =
       drawing.position === "anchor"
         ? this.anchor(drawing, cx, cy, graphic)

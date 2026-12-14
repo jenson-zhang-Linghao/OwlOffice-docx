@@ -13,6 +13,7 @@ interface OfficeArtRecord {
 const BITMAPS: Record<number, { extension: string; twoIds: number[] }> = {
   0xf01d: { extension: "jpg", twoIds: [0x46b, 0x6e3] },
   0xf01e: { extension: "png", twoIds: [0x6e1] },
+  0xf01f: { extension: "dib", twoIds: [0x7a9] },
   0xf029: { extension: "tif", twoIds: [0x6e5] },
   0xf02a: { extension: "jpg", twoIds: [0x46b, 0x6e3] },
 };

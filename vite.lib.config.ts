@@ -1,7 +1,9 @@
+import { imageLicenses } from "./image-licenses";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  plugins: [imageLicenses()],
   base: "./",
   publicDir: false,
   build: {

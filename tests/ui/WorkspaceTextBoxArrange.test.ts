@@ -1,3 +1,5 @@
+import { GROUP4, MULTI } from "../fixtures/tiff";
+import { base64ToBytes } from "../../src/io/docx/reader/drawing/RasterImage";
 import { describe, expect, it, vi } from "vitest";
 import { InsertCommand } from "../../src/edit/InsertCommand";
 import { drawingFromSize } from "../../src/edit/PictureFile";
@@ -331,6 +333,32 @@ describe("图片工具", () => {
         anchorSet: { leftFrom: "page", topFrom: "page", left: box.drawing.anchorSet?.left, top: box.drawing.anchorSet?.top },
         embeddedPicture: { base64: original, previewSource: `data:image/png;base64,${png}` },
       });
+    } finally {
+      app.dispose();
+    }
+  });
+
+  it("插入、替换和撤销 TIFF 后保存原图，重新打开仍有预览", async () => {
+    const app = mountApp();
+    const file = (data: string) => new File([base64ToBytes(data)], "scan.tif", { type: "image/tiff" });
+    try {
+      const workspace = app.workspace;
+      await workspace.insertPictureFile(file(MULTI));
+      const drawing = workspace.selectedPicture()!.drawing;
+      expect(drawing.url).toMatch(/^data:image\/bmp;base64,/);
+      expect(drawing.sourceUrl).toBe(`data:image/tiff;base64,${MULTI}`);
+      expect(await workspace.replacePictureFile(file(GROUP4), drawing)).toBe(true);
+      expect(drawing.sourceUrl).toBe(`data:image/tiff;base64,${GROUP4}`);
+      workspace.history.undo();
+      expect(drawing.sourceUrl).toBe(`data:image/tiff;base64,${MULTI}`);
+      workspace.history.redo();
+      const pack = await DocxPackage.open(await workspace.exportDocx());
+      expect(pack.mediaBase64("word/media/image1.tiff")).toBe(GROUP4);
+      expect(pack.xml("[Content_Types].xml")).toContain("image/tiff");
+      const reopened = new DocxReader().readPackage(pack);
+      const restored = reopened.paragraphs.toArray().flatMap(p => p.blocks).find(b => b.drawing)?.drawing;
+      expect(restored?.url).toBe(drawing.url);
+      expect(restored?.sourceUrl).toBe(drawing.sourceUrl);
     } finally {
       app.dispose();
     }

@@ -1,4 +1,4 @@
-import { escapeXml } from "../../ooxml/XmlEscape";
+import { fontAttributes, svgText, type MetafileFont } from "./MetafileText";
 import { readBrush, readPath, readPen, type EmfPath, type EmfPen } from "./EmfPlusObjects";
 import { color, COMPRESSED, EmfRecord, formatNumbers, IDENTITY, multiply, rectangle, SOLID_COLOR, transform, type Matrix, type Rect } from "./EmfPlusRecords";
 
@@ -10,7 +10,8 @@ type EmfObject =
   | { kind: "pen"; pen: EmfPen }
   | { kind: "clip"; clip: Clip }
   | { kind: "image"; scene: Scene }
-  | { kind: "font"; family: string; size: number; style: number };
+  | { kind: "format"; align: number; lineAlign: number; flags: number }
+  | ({ kind: "font" } & MetafileFont);
 
 const HEADER_BYTES = 88;
 const EMF_COMMENT = 70;
@@ -82,6 +83,7 @@ class EmfPlusPlayback {
   private started = false;
   private finished = false;
   private outputLength = 0;
+  private saved: { id: number; world: Matrix; pageScale: number; masks: string[] }[] = [];
 
   constructor(private viewport: Rect, private definitions: string[], private depth: number) {}
 
@@ -145,9 +147,15 @@ class EmfPlusPlayback {
       case 6: {
         const count = data.u32(20);
         if (count > 256) break;
-        object = { kind: "font", family: data.text(24, count).split("\0")[0], style: data.u32(12), size: data.number(4) };
+        const unit = data.u32(8);
+        const scale = [1, 1, 1, 96 / 72, 96, 96 / 300, 96 / 25.4][unit];
+        if (!scale) break;
+        object = { kind: "font", family: data.text(24, count).split("\0")[0], style: data.u32(12), size: data.number(4) * scale };
         break;
       }
+      case 7:
+        object = { kind: "format", flags: data.u32(4), align: data.u32(12), lineAlign: data.u32(16) };
+        break;
     }
     const id = flags & 0xff;
     if (object) this.objects.set(id, object);
@@ -197,11 +205,56 @@ class EmfPlusPlayback {
       `<rect ${rectangle(data.rect(8 + i * stride, compressed))} fill="${fill}"/>`).join(""));
   }
 
+  private drawPoints(type: number, flags: number, data: EmfRecord): boolean {
+    if (flags & 0x0800) return false; // Relative point encoding.
+    const polygon = type === 0x400c;
+    const bezier = type === 0x4019;
+    const start = polygon ? 8 : 4;
+    const count = data.u32(start - 4);
+    const compressed = !!(flags & COMPRESSED);
+    const stride = compressed ? 4 : 8;
+    if (count < 2 || count > 100000 || !data.has(start, stride * count) || (bezier && (count - 1) % 3)) return false;
+    const points = Array.from({ length: count }, (_, i) => formatNumbers(data.point(start + i * stride, compressed)));
+    const closed = polygon || (!bezier && !!(flags & 0x2000));
+    const d = `M${points[0]} ${bezier ? "C" : "L"}${points.slice(1).join(" ")}${closed ? " Z" : ""}`;
+    if (polygon) {
+      const fill = this.brush(flags, data.u32(0));
+      return !!fill && this.paint(`<path d="${d}" fill="${fill}" fill-rule="evenodd"/>`);
+    }
+    const pen = this.get(flags & 0xff, "pen")?.pen;
+    return !!pen && this.paint(`<path d="${d}" fill="none" stroke="${pen.paint}" stroke-width="${pen.width}" ${pen.attrs}/>`);
+  }
+
   private strokePath(path: EmfPath, pen: EmfPen): boolean {
     const cap = (at: EmfPath["start"], shape: EmfPen["start"], start: boolean) =>
       at && shape ? `<path d="${shape.path}" fill="${pen.paint}" transform="translate(${formatNumbers(at.point)}) rotate(${at.angle - 90 + (start ? 180 : 0)}) scale(${Math.max(1, pen.width) * shape.scale})"/>` : "";
     return this.paint(`<path d="${path.path}" fill="none" stroke="${pen.paint}" stroke-width="${pen.width}" ${pen.attrs}/>`
       + cap(path.start, pen.start, true) + cap(path.end, pen.end, false));
+  }
+
+  private drawString(flags: number, data: EmfRecord): boolean {
+    const font = this.get(flags & 0xff, "font");
+    const ink = this.brush(flags, data.u32(0));
+    const formatId = data.u32(4);
+    const format = this.get(formatId, "format");
+    const count = data.u32(8);
+    if (!font || font.size <= 0 || !ink || count > 32768 || (formatId !== 0xffffffff && !format)) return false;
+    const [x, y, width, height] = data.rect(12);
+    const align = format?.align ?? 0, vertical = format?.lineAlign ?? 0;
+    if (align > 2 || vertical > 2 || ((format?.flags ?? 0) & 3)) return false;
+    const lines = data.text(28, count).split(/\r\n?|\n/);
+    if (lines.length > 1024) return false;
+    const step = font.size * 1.2;
+    const left = x + width * align / 2;
+    const top = y + (height - step * lines.length) * vertical / 2;
+    const anchor = ["start", "middle", "end"][align];
+    let xml = `<g ${fontAttributes(font, ink)} text-anchor="${anchor}" dominant-baseline="text-before-edge" xml:space="preserve">`
+      + lines.map((text, i) => `<text x="${left}" y="${top + i * step}">${svgText(text)}</text>`).join("") + "</g>";
+    if (width > 0 && height > 0 && !((format?.flags ?? 0) & 0x4000)) {
+      const id = this.define(id => `<clipPath id="${id}"><rect ${rectangle([x, y, width, height])}/></clipPath>`);
+      xml = `<g clip-path="url(#${id})">${xml}</g>`;
+    }
+    return this.paint(xml);
   }
 
   private drawText(flags: number, data: EmfRecord): boolean {
@@ -218,13 +271,10 @@ class EmfPlusPlayback {
     if (!data.has(16, matrixAt - 16 + (transformed ? 24 : 0))) return false;
     const text = data.text(16, count);
     const glyphMatrix = transformed ? transform(data.matrix(matrixAt)) : "";
-    const family = escapeXml(font.family.replace(/["\\\u0000-\u001f]/g, ""));
-    const attrs = `fill="${ink}" font-size="${font.size}" font-family="&quot;${family}&quot;, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"`
-      + (font.style & 1 ? ' font-weight="bold"' : "") + (font.style & 2 ? ' font-style="italic"' : "")
-      + (font.style & 12 ? ` text-decoration="${[font.style & 4 ? "underline" : "", font.style & 8 ? "line-through" : ""].join(" ").trim()}"` : "");
+    const attrs = fontAttributes(font, ink);
     const draw = (value: string, index: number) => {
       const pos = formatNumbers(data.point(positions + 8 * index));
-      const content = escapeXml(value.replace(/[\u0000-\u001f\ufffe\uffff]/g, ""));
+      const content = svgText(value);
       return `<text transform="translate(${pos}) ${glyphMatrix}" xml:space="preserve">${content}</text>`;
     };
     if (realized) return this.paint(`<g ${attrs}>${draw(text, 0)}</g>`);
@@ -264,6 +314,9 @@ class EmfPlusPlayback {
         this.body.push(`<rect ${rectangle(this.viewport)} fill="${color(data.u32(0))}"/>`);
         return true;
       case 0x400a: return this.fillRects(flags, data);
+      case 0x400c: // FillPolygon
+      case 0x400d: // DrawLines
+      case 0x4019: return this.drawPoints(type, flags, data); // DrawBeziers
       case 0x4014: {
         const path = this.get(id, "path");
         const fill = this.brush(flags, data.u32(0));
@@ -275,18 +328,47 @@ class EmfPlusPlayback {
         return !!path && !!pen && this.strokePath(path.path, pen.pen);
       }
       case 0x401b: return this.drawImage(flags, data);
+      case 0x401c: return this.drawString(flags, data);
       case 0x401d: // SetRenderingOrigin.
       case 0x401e: // SetAntiAliasMode.
       case 0x401f: // SetTextRenderingHint.
+      case 0x4020: // SetTextContrast.
+      case 0x4021: // SetInterpolationMode.
+      case 0x4022: // SetPixelOffsetMode.
+      case 0x4024: // SetCompositingQuality.
         return true;
+      case 0x4023: return id === 0; // SourceOver.
+      case 0x4025:
+        if (this.saved.length >= 256) return false;
+        this.saved.push({ id: data.u32(0), world: this.world, pageScale: this.pageScale, masks: [...this.masks] });
+        return true;
+      case 0x4026: {
+        const index = data.u32(0);
+        while (this.saved.length) {
+          const saved = this.saved.pop()!;
+          if (saved.id !== index) continue;
+          this.world = saved.world;
+          this.pageScale = saved.pageScale;
+          this.masks = saved.masks;
+          return true;
+        }
+        return false;
+      }
       case 0x402a: this.world = data.matrix(0); return true;
       case 0x402b: this.world = IDENTITY; return true;
       case 0x402c:
       case 0x402d:
-      case 0x402e: {
-        const change: Matrix = type === 0x402c ? data.matrix(0) : type === 0x402d
-          ? [1, 0, 0, 1, data.number(0), data.number(4)]
-          : [data.number(0), 0, 0, data.number(4), 0, 0];
+      case 0x402e:
+      case 0x402f: {
+        let change: Matrix;
+        if (type === 0x402c) change = data.matrix(0);
+        else if (type === 0x402d) change = [1, 0, 0, 1, data.number(0), data.number(4)];
+        else if (type === 0x402e) change = [data.number(0), 0, 0, data.number(4), 0, 0];
+        else {
+          const angle = data.number(0) * Math.PI / 180;
+          const cos = Math.cos(angle), sin = Math.sin(angle);
+          change = [cos, sin, -sin, cos, 0, 0];
+        }
         this.world = flags & 0x2000 ? multiply(change, this.world) : multiply(this.world, change);
         return true;
       }

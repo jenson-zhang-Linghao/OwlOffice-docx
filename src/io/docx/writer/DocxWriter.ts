@@ -1,3 +1,4 @@
+import { imageContentType } from "../../ImageFormat";
 import type { Document } from "../../../model/document/Document";
 import type { HeaderFooterType } from "../../../model/document/DocumentKind";
 import type { Section } from "../../../model/document/Section";
@@ -452,32 +453,4 @@ function relsPath(partPath: string): string {
   const dir = partPath.slice(0, slash);
   const name = partPath.slice(slash + 1);
   return `${dir}/_rels/${name}.rels`;
-}
-
-function imageContentType(ext: string): string {
-  if (ext === "jpg" || ext === "jpeg") {
-    return "image/jpeg";
-  }
-  if (ext === "gif") {
-    return "image/gif";
-  }
-  if (ext === "bmp") {
-    return "image/bmp";
-  }
-  if (ext === "webp") {
-    return "image/webp";
-  }
-  if (ext === "svg") {
-    return "image/svg+xml";
-  }
-  if (ext === "emf") {
-    return "image/x-emf";
-  }
-  if (ext === "wmf") {
-    return "image/x-wmf";
-  }
-  if (ext === "tif" || ext === "tiff") {
-    return "image/tiff";
-  }
-  return "image/png";
 }

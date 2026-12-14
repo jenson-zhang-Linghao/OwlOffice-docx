@@ -1,3 +1,4 @@
+import { needsPicturePreview, pictureKind } from "../../../ImageFormat";
 import { EMPTY_INSETS, shapePreset, type GraphicShape, type ShapeInsets } from "../../../../model/graphic/Shape";
 import { Drawing, type WrapSide, type WrapType } from "../../../../model/inline/Drawing";
 import { WORD_WRAP_EXTENT } from "../../../../model/graphic/DrawingOutline";
@@ -225,6 +226,13 @@ export class DrawingParser {
       drawing.sourceUrl = resolved.source;
       if (resolved.display) {
         drawing.url = resolved.display;
+      } else if (ctx.pendingPictures) {
+        const kind = pictureKind(media.ext, media.data);
+        if (needsPicturePreview(kind)) {
+          const pending = ctx.pendingPictures.get(media.path) ?? { kind, base64: media.data, drawings: [] };
+          pending.drawings.push(drawing);
+          ctx.pendingPictures.set(media.path, pending);
+        }
       }
       return;
     }

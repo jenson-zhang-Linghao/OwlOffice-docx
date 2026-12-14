@@ -230,6 +230,7 @@ export class Workspace {
   private readonly input: InputController;
   private readonly uiListeners: Array<(revealTableLayout?: boolean) => void> = [];
   private readonly statusListeners = new Set<(change: StatusChange) => void>();
+  onPictureReadError?: (error: unknown) => void;
   private findRequest?: (replace: boolean) => void;
   private readonly saveListeners: Array<() => void> = [];
   private readonly writer = new DocxWriter();
@@ -1684,8 +1685,8 @@ export class Workspace {
     try {
       const drawing = await drawingFromFile(file, this.pageSetup.contentWidth, this.pageSetup.contentHeight);
       if (this.body?.document === model) this.insertPicture(drawing);
-    } catch {
-      return;
+    } catch (error) {
+      if (this.body?.document === model) this.onPictureReadError?.(error);
     }
   }
 
@@ -1743,7 +1744,7 @@ export class Workspace {
 
   async applyPicturePixels(action: "compress" | "remove-background"): Promise<boolean> {
     const hit = this.selectedPicture();
-    if (!hit || hit.drawing.shape || !canEditPicturePixels(hit.drawing.sourceUrl ?? hit.drawing.url)) return false;
+    if (!hit || hit.drawing.shape || !canEditPicturePixels(hit.drawing.url) || !canEditPicturePixels(hit.drawing.sourceUrl ?? hit.drawing.url)) return false;
     const original = hit.drawing.url;
     try {
       const url = await editPicturePixels(hit.drawing, action);
@@ -2201,7 +2202,7 @@ export class Workspace {
       pictureImageUrl: picture && !shape ? picture.drawing.url : undefined,
       pictureAppearance: picture && !shape ? picture.drawing.pictureAppearance : undefined,
       pictureDescription: picture && !shape ? picture.drawing.description : undefined,
-      pictureCanEditPixels: !!picture && !shape && canEditPicturePixels(picture.drawing.sourceUrl ?? picture.drawing.url),
+      pictureCanEditPixels: !!picture && !shape && canEditPicturePixels(picture.drawing.url) && canEditPicturePixels(picture.drawing.sourceUrl ?? picture.drawing.url),
       textBoxFormat: shape ? textBoxFormat(shape) : undefined,
       pictureWrap: picture ? pictureWrapOf(picture.drawing) : undefined,
       picturePlace: picture ? picturePlaceOf(picture.drawing) : undefined,

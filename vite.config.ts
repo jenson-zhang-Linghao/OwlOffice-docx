@@ -1,7 +1,9 @@
+import { imageLicenses } from "./image-licenses";
 import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  plugins: [imageLicenses()],
   build: {
     rollupOptions: {
       input: {

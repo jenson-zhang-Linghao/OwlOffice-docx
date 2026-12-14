@@ -28,6 +28,16 @@ The **Demos** menu opens each example in its own tab. These three demos include 
 | Pages, headers, and footers | Insert covers, blank pages, and breaks. Edit section headers and footers, insert page numbers, and use different first, odd, or even pages. |
 | References and review | Insert tables of contents, notes, citations, captions, and cross-references. Add comments and accept or reject tracked changes. |
 
+You can insert and replace DIB, JFIF, ICO, and AVIF images. Some formats depend on browser support. When importing a legacy DOC, the editor adds a BMP header to packed DIB images. DOCX export can keep both the original SVG and its PNG fallback.
+
+View, insert, and replace HEIC, HEIF, and JPEG 2000 pictures (JP2, J2K, J2C, JPC). The editor loads decoders on demand and generates PNG previews in browser workers. DOCX export preserves original image data. Multi-image HEIF files display their primary image. Previews are limited to 25 million pixels. JPEG 2000 files with subsampled components are not supported.
+
+When embedding the editor, deploy the generated decoder chunks and `IMAGE-LICENSES.txt` together. HEIF uses [libheif-js](https://github.com/catdad-experiments/libheif-js) (LGPL-3.0) and requires WebAssembly. JPEG 2000 uses [jpeg2000](https://github.com/runk/jpeg2000) (Apache-2.0). A site's content security policy can restrict the Blob workers used by these decoders.
+
+EMF, WMF, and EMF+ previews support common Chinese labels, lines, shapes, and rectangular clipping. EMF and EMF+ also support some Bézier curves and coordinate transforms. Text appearance depends on installed fonts. Glyph indices, complex clipping, or unsupported drawing commands can result in a bitmap preview or placeholder. DOCX export retains the original metafile.
+
+You can view, insert, and replace `.tif` and `.tiff` pictures. The browser decodes them locally. For multipage TIFFs, the editor previews the first page and keeps the entire original file when saving to DOCX. Each preview is limited to 25 million pixels and 32,767 pixels per side.
+
 Fidelity varies with the features used in the source document. Installed fonts can affect line breaks and pagination. See the [DOCX layout audit](docs/docx-layout-audit-web.md) for known compatibility details in Chinese.
 
 ## Screenshots
