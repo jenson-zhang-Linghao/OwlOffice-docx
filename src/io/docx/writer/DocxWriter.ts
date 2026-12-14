@@ -185,18 +185,32 @@ export class DocxWriter {
     const rtlGutter = section?.rtlGutter ? "<w:rtlGutter/>" : "";
     const title = section?.titlePg ? "<w:titlePg/>" : "";
     const grid = this.docGrid(section);
+    const direction = section?.orientation ?? (width > height ? "landscape" : undefined);
+    const orient = direction ? ` w:orient="${direction}"` : "";
     const breakType = section?.breakType && section.breakType !== "nextPage" ? `<w:type w:val="${section.breakType}"/>` : "";
     const numbering = pageNumTypeXml(section);
-    return `<w:sectPr>${refs}${breakType}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${header}" w:footer="${footer}" w:gutter="${gutter}"/>${numbering}${title}${rtlGutter}${grid}</w:sectPr>`;
+    return `<w:sectPr>${refs}${breakType}<w:pgSz w:w="${width}" w:h="${height}"${orient}/><w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${header}" w:footer="${footer}" w:gutter="${gutter}"/>${numbering}${this.columns(section?.columns)}${title}${rtlGutter}${grid}</w:sectPr>`;
+  }
+
+  private columns(cols: Section["columns"]): string {
+    if (!cols) return "";
+    const attr = (name: string, value?: number | boolean) =>
+      value == null ? "" : ` w:${name}="${Number(value)}"`;
+    const length = (name: string, px?: number) => attr(name, px == null ? undefined : pxToTwip(px));
+    const settings = attr("num", cols.count) + attr("equalWidth", cols.equalWidth) +
+      attr("sep", cols.separator) + length("space", cols.spacingPx);
+    const items = cols.items.map(col => `<w:col${length("w", col.widthPx)}${length("space", col.spacingPx)}/>`).join("");
+    return `<w:cols${settings}>${items}</w:cols>`;
   }
 
   private docGrid(section: Section | undefined): string {
-    if (!section?.docGridType && section?.linePitchPx == null) {
+    if (!section?.docGridType && section?.linePitchPx == null && section?.gridCharSpace == null) {
       return "";
     }
     const type = section.docGridType ? ` w:type="${escapeXml(section.docGridType)}"` : "";
     const pitch = section.linePitchPx != null ? ` w:linePitch="${pxToTwip(section.linePitchPx)}"` : "";
-    return `<w:docGrid${type}${pitch}/>`;
+    const chars = section.gridCharSpace == null ? "" : ` w:charSpace="${section.gridCharSpace}"`;
+    return `<w:docGrid${type}${pitch}${chars}/>`;
   }
 
   private documentRels(

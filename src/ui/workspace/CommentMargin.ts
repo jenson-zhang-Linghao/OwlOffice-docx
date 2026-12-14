@@ -250,12 +250,12 @@ export class CommentMargin {
       }
     }
     const width = this.gutterWidth(viewWidth) - GUTTER_GAP;
-    const height = Math.round(ctx.pageSetup.height * zoom);
     for (const index of indices) {
+      const height = Math.round(ctx.pageSetup.at(index).height * zoom);
       const items = this.placements.get(index);
       if (!items?.length) continue;
       const origin = ctx.origins[index];
-      const x = (origin.x + ctx.pageSetup.width) * zoom + GUTTER_GAP;
+      const x = (origin.x + ctx.pageSetup.at(index).width) * zoom + GUTTER_GAP;
       const y = origin.y * zoom;
       const page = this.rendered.get(index);
       if (!page || page.items !== items || page.width !== width || page.zoom !== zoom || page.height !== height) {
@@ -339,7 +339,6 @@ export class CommentMargin {
       list.push(line);
       linesByParagraph.set(line.paragraph, list);
     }
-    const stride = ctx.pageSetup.height + ctx.pageSetup.pageGap;
     for (const comment of this.showSaved ? this.model.comments : []) {
       const pos = this.anchors.get(comment.id);
       const node = pos?.node;
@@ -370,11 +369,11 @@ export class CommentMargin {
     for (const list of this.placements.values()) list.sort((a, b) => a.offsetY - b.offsetY);
 
     function pageFor(y: number): number {
-      return Math.max(0, Math.min(ctx.origins.length - 1, Math.floor((y - ctx.origins[0].y) / stride)));
+      return ctx.pageSetup.pageAtY(y - ctx.origins[0].y, ctx.origins.length);
     }
 
     function offsetFor(y: number, page: number): number {
-      return Math.max(0, Math.min(ctx.pageSetup.height, y - ctx.origins[page].y));
+      return Math.max(0, Math.min(ctx.pageSetup.at(page).height, y - ctx.origins[page].y));
     }
   }
 

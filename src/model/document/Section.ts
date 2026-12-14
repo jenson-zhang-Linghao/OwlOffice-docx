@@ -7,6 +7,15 @@ export class Section {
   footers = new Map<HeaderFooterType, Document>();
   inheritedHeaders = new Set<HeaderFooterType>();
   inheritedFooters = new Set<HeaderFooterType>();
+  orientation?: "portrait" | "landscape";
+  gridCharSpace?: number;
+  columns?: {
+    count?: number;
+    equalWidth?: boolean;
+    separator?: boolean;
+    spacingPx?: number;
+    items: { widthPx?: number; spacingPx?: number }[];
+  };
   pageWidthPx?: number;
   pageHeightPx?: number;
   leftMarginPx?: number;

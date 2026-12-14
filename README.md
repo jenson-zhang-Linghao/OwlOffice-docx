@@ -125,7 +125,7 @@ picker.addEventListener("change", async () => {
 | `setTopBar(options)` | 更新已挂载编辑器的顶部按钮显隐，只修改传入的项目。 |
 | `destroy()` | 卸载界面，释放监听器和对话框。 |
 
-`topBar` 从 `0.2.0` 起支持分别控制 `undo`、`redo`、`new`、`open`、`save`、`print`、`zoom` 和 `locale`。传入 `false` 隐藏，传入 `true` 显示，未配置的项目默认显示。例如，使用宿主的文件选择器时可隐藏编辑器中的「打开」。快捷键和编程接口仍可使用。
+`topBar` 从 `0.2.0` 起支持分别控制 `undo`、`redo`、`new`、`open`、`save`、`print` 和 `locale`。传入 `false` 隐藏，传入 `true` 显示，未配置的项目默认显示。例如，使用宿主的文件选择器时可隐藏编辑器中的「打开」。快捷键和编程接口仍可使用。缩放控件位于底部状态栏，旧配置 `topBar.zoom` 已不再生效。
 
 `onSave(file)` 可以接管工具栏和快捷键保存，默认由浏览器下载。`onChange` 会在打开、新建或修改文档后触发，`onLocaleChange` 返回切换后的语言，`onImportWarnings` 接收旧版 DOC 的导入提示。`onError` 接收工具栏打开或保存失败的错误。
 

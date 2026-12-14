@@ -44,12 +44,14 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
   if (kind === "emf") {
     const preview = readEmfPlusPreview(bytes);
     if (preview.recognized) {
-      const display = preview.svg ? dataUrl("image/svg+xml", bytesToBase64(new TextEncoder().encode(preview.svg))) : undefined;
+      // EMF+ Dual 另有完整的 GDI 记录，不能用其中单独一张纹理代替整幅图。
+      const svg = preview.svg ?? (preview.dual ? metafilePreview("emf", bytes, stretchPreview) : undefined);
+      const display = svg ? dataUrl("image/svg+xml", bytesToBase64(new TextEncoder().encode(svg))) : undefined;
       return { display, source };
     }
   }
   if (kind === "emf" || kind === "wmf") {
-    const svg = metafilePreview(kind, bytes);
+    const svg = metafilePreview(kind, bytes, stretchPreview);
     if (svg) return { display: dataUrl("image/svg+xml", bytesToBase64(new TextEncoder().encode(svg))), source };
   }
   if (kind === "tiff") {
@@ -140,6 +142,13 @@ function embeddedBitmap(bytes: Uint8Array): { dib?: Uint8Array; display?: string
   }
   consider(scanDib(bytes));
   return { dib: best, display };
+}
+
+function stretchPreview(record: Uint8Array, width: number, height: number): string | undefined {
+  const { dib } = stretchBitmap(record, 0);
+  if (!dib) return;
+  const info = dibInfo(dib, 0);
+  if (info && info.width === width && info.height === height) return bmpDataUrl(dib);
 }
 
 function stretchBitmap(bytes: Uint8Array, record: number): { dib?: Uint8Array; display?: string } {

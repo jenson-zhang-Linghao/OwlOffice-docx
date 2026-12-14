@@ -193,7 +193,6 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     rejectRevision: () => workspace.rejectRevision(),
     toggleTitlePage: () => workspace.toggleTitlePage(),
     toggleEvenOdd: () => workspace.toggleEvenOdd(),
-    setZoom: (zoom) => workspace.setZoom(zoom),
     print: () => workspace.print(),
     cut: () => {
       void workspace.cut();

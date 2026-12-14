@@ -57,10 +57,11 @@ export function gluedLastIndex(tokens: LayoutToken[], index: number, keepClosing
   return cursor;
 }
 
-export function gluedWidth(tokens: LayoutToken[], index: number, last = gluedLastIndex(tokens, index)): number {
+export function gluedWidth(tokens: LayoutToken[], index: number, last = gluedLastIndex(tokens, index), trimEnd = false): number {
   let width = 0;
   for (let i = index; i <= last; i += 1) {
     width += tokens[i]?.width ?? 0;
   }
-  return width;
+  // 试排到行末时，下一字尚未进入本行。只有两字同时落在本行才计入它们之间的间距。
+  return trimEnd ? width - tokens[last].lastNode().data.spacingAfter : width;
 }

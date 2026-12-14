@@ -41,7 +41,7 @@ export class Document {
   decimalSymbol?: string;
   balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
-  /** 直接从 DOCX 读取的单元格按行分配标点留白。 */
+  /** 从 Word 导入的单元格使用专用字体回退，并限制行末标点悬挂。 */
   fitDocxCellPunctuation = false;
   hideEndCellMark = false;
   props: DocProps = {};

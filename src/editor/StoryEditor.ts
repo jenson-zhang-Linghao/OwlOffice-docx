@@ -48,6 +48,7 @@ export class StoryEditor extends EditorBase {
     if (this.slot !== "body") {
       return 1;
     }
+    if (this.pageSetup.pages.length) return this.pageSetup.pages.length;
     let total = 0;
     for (const line of this.lines) {
       total = Math.max(total, line.top + line.height);
@@ -90,6 +91,7 @@ export class StoryEditor extends EditorBase {
 
   constraints() {
     return {
+      pageSetup: this.slot === "body" ? this.pageSetup : undefined,
       contentWidth: this.pageSetup.contentWidth,
       contentHeight: this.pageSetup.contentHeight,
       leftMargin: this.pageSetup.leftMargin,
@@ -120,11 +122,11 @@ export class StoryEditor extends EditorBase {
 
   private paintBody(draw: Draw, origins: PageOrigin[], range: PageRange, labels?: PageLabel[], fieldText?: Map<Block, string>): void {
     const pageH = this.pageSetup.contentHeight;
-    const contentX = (origin: PageOrigin) => origin.x + this.pageSetup.contentLeft();
+    const contentX = (origin: PageOrigin, index: number) => origin.x + this.pageSetup.at(index).contentLeft();
     const contentY = (origin: PageOrigin, storyY: number, pageIndex: number) =>
-      origin.y + this.pageSetup.contentTop() + (storyY - pageIndex * pageH);
+      origin.y + this.pageSetup.at(pageIndex).contentTop() + storyY - this.pageSetup.storyStart(pageIndex);
     this.paintAnchors(draw, origins, true, (anchor, origin) => ({
-      x: contentX(origin) + anchor.x,
+      x: contentX(origin, anchor.pageOn(pageH)) + anchor.x,
       y: contentY(origin, anchor.y, anchor.pageOn(pageH)),
     }), range);
     const text = fieldText ?? this.fieldText(labels, origins.length);
@@ -133,19 +135,19 @@ export class StoryEditor extends EditorBase {
       const origin = origins[pageIndex];
       draw.save();
       draw.beginPath();
-      draw.rect(origin.x, origin.y, this.pageSetup.width, this.pageSetup.height);
+      draw.rect(origin.x, origin.y, this.pageSetup.at(pageIndex).width, this.pageSetup.at(pageIndex).height);
       draw.clip();
       const label = labels?.[pageIndex] ?? fallbackLabel(pageIndex, origins.length);
       const view: FieldView = { values: fieldValues(label), text, showMarks: this.showMarks };
       for (const line of pages[pageIndex] ?? []) {
         draw.save();
-        this.painter.paintLine(draw, line, contentX(origin), contentY(origin, line.top, pageIndex), label.pageNumber, view);
+        this.painter.paintLine(draw, line, contentX(origin, pageIndex), contentY(origin, line.top, pageIndex), label.pageNumber, view);
         draw.restore();
       }
       draw.restore();
     }
     this.paintAnchors(draw, origins, false, (anchor, origin) => ({
-      x: contentX(origin) + anchor.x,
+      x: contentX(origin, anchor.pageOn(pageH)) + anchor.x,
       y: contentY(origin, anchor.y, anchor.pageOn(pageH)),
     }), range);
     const notes = this.document?.footnotes;
@@ -156,11 +158,11 @@ export class StoryEditor extends EditorBase {
       const origin = origins[pageIndex];
       draw.save();
       draw.beginPath();
-      draw.rect(origin.x, origin.y, this.pageSetup.width, this.pageSetup.height);
+      draw.rect(origin.x, origin.y, this.pageSetup.at(pageIndex).width, this.pageSetup.at(pageIndex).height);
       draw.clip();
       this.painter.paintFootnotes(draw, notes, this.lines, pageIndex, {
-        x: contentX(origin),
-        y: origin.y + this.pageSetup.contentTop() + pageH + 8,
+        x: contentX(origin, pageIndex),
+        y: origin.y + this.pageSetup.at(pageIndex).contentBottom() + 8,
         pageH,
       });
       draw.restore();
@@ -232,7 +234,7 @@ export class StoryEditor extends EditorBase {
       const at = locate(anchor, origin);
       draw.save();
       draw.beginPath();
-      draw.rect(origin.x, origin.y, this.pageSetup.width, this.pageSetup.height);
+      draw.rect(origin.x, origin.y, this.pageSetup.at(pageIndex).width, this.pageSetup.at(pageIndex).height);
       draw.clip();
       this.painter.paintDrawing(draw, anchor.drawing, at.x, at.y);
       draw.restore();

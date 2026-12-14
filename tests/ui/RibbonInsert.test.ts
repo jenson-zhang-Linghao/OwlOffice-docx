@@ -134,7 +134,6 @@ function stub(onAct: (name: string, ...args: string[]) => void): RibbonHost {
     borderPen: { type: "single", size: "8", color: "000000" },
     titlePg: false,
     evenAndOdd: false,
-    zoom: 1,
   };
   return new Proxy({} as RibbonHost, {
     get(_target, prop) {

@@ -210,7 +210,6 @@ function baseState(): RibbonState {
     borderPen: { type: "single", size: "8", color: "000000" },
     titlePg: false,
     evenAndOdd: false,
-    zoom: 1,
   };
 }
 

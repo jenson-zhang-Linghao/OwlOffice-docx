@@ -68,7 +68,7 @@ describe("Word editor embedding", () => {
     const previousLocale = currentLocale();
     const editor = createWordEditor(container, {
       locale: "en",
-      topBar: { open: false, print: false, zoom: false, locale: false },
+      topBar: { open: false, print: false, locale: false },
     });
     const topBar = () => container.querySelector<HTMLElement>(".ho-word-qat")!;
     const visibleControls = () => Array.from(
@@ -77,6 +77,7 @@ describe("Word editor embedding", () => {
     );
     const visibleSeparators = () => topBar().querySelectorAll(".ho-word-qat-split:not([hidden])").length;
     try {
+      expect(topBar().querySelector('[data-select="zoom"]')).toBeNull();
       expect(visibleControls()).toEqual(["undo", "redo", "new", "save"]);
       expect(visibleSeparators()).toBe(1);
 
@@ -86,11 +87,12 @@ describe("Word editor embedding", () => {
       expect(visibleSeparators()).toBe(0);
       expect((await editor.exportFile()).name).toBe("Untitled Document.docx");
 
-      editor.setTopBar({ save: true, locale: true });
+      editor.setTopBar({ save: true, locale: true, zoom: true });
       editor.setLocale("zh-CN");
       editor.newDocument();
       expect(topBar().hidden).toBe(false);
       expect(visibleControls()).toEqual(["save", "locale"]);
+      expect(container.querySelector('[data-zoom="reset"]')).not.toBeNull();
       expect(visibleSeparators()).toBe(1);
       expect(topBar().querySelector('[data-act="save"]')?.textContent).toBe("保存");
       expect(container.querySelector('[data-tab="home"]')?.textContent).toBe("开始");
@@ -224,6 +226,51 @@ describe("Workspace 视图与导航", () => {
       workspace.dispose();
       host.remove();
       ribbonHost.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("纵横纵混排在缩放、表格点击和文字撤销后保持逐页定位", () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    try {
+      const sect = (wide: boolean) => `<w:sectPr><w:pgSz w:w="${wide ? 9000 : 6000}" w:h="${wide ? 6000 : 9000}"/>
+        <w:pgMar w:left="600" w:right="900" w:top="600" w:bottom="600"/></w:sectPr>`;
+      const doc = new DocxReader().readPackage(DocxPackage.fromParts({ texts: {
+        "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:pPr>${sect(false)}</w:pPr><w:r><w:t>首页</w:t></w:r></w:p>
+          <w:tbl><w:tblGrid><w:gridCol w:w="7500"/></w:tblGrid>
+            <w:tr><w:tc><w:p><w:r><w:t>横向宽表</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+          <w:p><w:pPr>${sect(true)}</w:pPr><w:r><w:t>横向正文</w:t></w:r></w:p>
+          <w:p><w:r><w:t>末页</w:t></w:r></w:p>${sect(false)}
+        </w:body></w:document>`,
+      } }));
+      workspace.load(doc);
+      const last = doc.paragraphs.tail!.data;
+      for (const zoom of [0.75, 1, 1.5]) {
+        workspace.setZoom(zoom);
+        const ctx = workspace.hitContext();
+        expect(ctx.origins).toHaveLength(3);
+        const wide = ctx.origins[1];
+        const table = workspace.hitTester.hit(wide.x + 52, wide.y + 50, ctx);
+        expect(table?.story.slot).toBe("cell");
+        const end = ctx.origins[2];
+        const hit = workspace.hitTester.hit(end.x + 42, end.y + 45, ctx);
+        expect(hit?.node?.data.paragraph).toBe(last);
+        workspace.selection.collapse(hit!);
+        workspace.history.do(new InsertCommand(workspace, "补"));
+        expect(last.getFullText()).toContain("补");
+        expect(workspace.history.undo()).toBe(true);
+        expect(last.getFullText()).toBe("末页");
+        expect(last.lines[0].pageIndex).toBe(2);
+        expect(last.lines[0].top).toBe(840);
+      }
+    } finally {
+      workspace.dispose();
+      host.remove();
       canvas.mockRestore();
     }
   });

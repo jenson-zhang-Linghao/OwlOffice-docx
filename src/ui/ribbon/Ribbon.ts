@@ -48,7 +48,6 @@ import {
 } from "../../model/graphic/Shape";
 import { cmToPx, ptToPx, pxToCm, pxToPt } from "../../shared/units";
 import { cssFontStack } from "../../layout/measure/FontSpec";
-import { ZOOM_LEVELS } from "../workspace/ZoomLevels";
 import { AsianLayoutDialog } from "./AsianLayoutDialog";
 import { BorderMenu } from "./BorderMenu";
 import { BulletDialog } from "./BulletDialog";
@@ -152,7 +151,6 @@ export interface RibbonHost {
   rejectRevision(): void;
   toggleTitlePage(): void;
   toggleEvenOdd(): void;
-  setZoom(zoom: number): void;
   print(): void;
   cut(): void;
   copy(): void;
@@ -244,7 +242,6 @@ export interface RibbonState {
   link?: string;
   notes?: { id: string; text: string }[];
   formatPainter?: FormatPainterMode;
-  zoom: number;
 }
 
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
@@ -583,26 +580,6 @@ export class Ribbon {
       button.classList.toggle("is-on", !!state.pictureFlipV);
     });
     this.syncTextBoxTools(state.textBoxFormat);
-    const zoom = this.el.querySelector<HTMLSelectElement>("[data-select=zoom]");
-    if (zoom) {
-      const nearest = ZOOM_LEVELS.reduce((best, item) =>
-        Math.abs(item - state.zoom) < Math.abs(best - state.zoom) ? item : best,
-      );
-      const fit = zoom.querySelector<HTMLOptionElement>("option[data-fit]");
-      if (Math.round(nearest * 100) === Math.round(state.zoom * 100)) {
-        fit?.remove();
-        zoom.value = String(nearest);
-      } else {
-        const option = fit ?? document.createElement("option");
-        option.dataset.fit = "1";
-        option.value = String(state.zoom);
-        option.textContent = `${Math.round(state.zoom * 100)}%`;
-        if (!fit) {
-          zoom.append(option);
-        }
-        zoom.value = option.value;
-      }
-    }
     this.setDisabled("indent-less", !state.canIndentLess);
     this.markChoice("[data-indent]", firstLineKind(state.indent));
     this.markChoice("[data-spacing]", state.lineSpacing);
@@ -1581,9 +1558,6 @@ export class Ribbon {
     if (select.dataset.borderSize) {
       this.actions.setBorderPen({ size: select.value });
     }
-    if (select.dataset.select === "zoom") {
-      this.actions.setZoom(Number(select.value));
-    }
     const size = (event.target as HTMLElement).dataset.pictureSize;
     if (size === "width" || size === "height") {
       const width = Number(this.el.querySelector<HTMLInputElement>("[data-picture-size=width]")?.value);
@@ -2193,7 +2167,6 @@ export class Ribbon {
           <button type="button" data-top-bar-control="save" data-act="save" title="${t("保存")}">${t("保存")}</button>
           <span class="ho-word-qat-split"></span>
           <button type="button" data-top-bar-control="print" data-act="print" title="${t("打印 (Ctrl+P)")}">${t("打印")}</button>
-          <select data-top-bar-control="zoom" data-select="zoom" title="${t("缩放")}">${ZOOM_LEVELS.map((level) => `<option value="${level}">${level * 100}%</option>`).join("")}</select>
           ${this.actions.changeLocale ? `<select data-top-bar-control="locale" data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
             <option value="zh-CN" lang="zh-CN" ${currentLocale() === "zh-CN" ? "selected" : ""}>简体中文</option>
             <option value="en" lang="en" ${currentLocale() === "en" ? "selected" : ""}>English</option>

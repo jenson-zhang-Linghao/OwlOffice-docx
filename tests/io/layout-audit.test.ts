@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { paragraphProperties } from "../../src/io/doc/DocStyles";
 import { DocTable } from "../../src/io/doc/DocTables";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
@@ -99,6 +100,26 @@ describe("DOCX 排版审计", () => {
     }
   });
 
+  it("旧 DOC 的字符缩进只换算一次，另存保留显式左对齐和孤行控制", async () => {
+    const sprm = (code: number, value: number) => {
+      const operand = new DataView(new ArrayBuffer(2));
+      operand.setInt16(0, value, true);
+      return { code, operand };
+    };
+    const doc = new Document();
+    const p = new Paragraph(1);
+    p.attrs = { ...paragraphProperties([sprm(0x4457, 200), sprm(0x4455, 20)]),
+      textAlign: "left", widowControl: "1", snapToGrid: "1" };
+    doc.addParagraph(p);
+    expect(p.attrs).toMatchObject({ firstLineChars: 200, rightChars: 20 });
+    expect(paragraphProperties([sprm(0x4457, -150), sprm(0x4456, 80)])).toMatchObject({ hangingChars: 150, leftChars: 80 });
+    const bytes = await new DocxWriter().write(doc);
+    const xml = (await DocxPackage.open(bytes)).xml("word/document.xml")!;
+    expect(xml).toContain('<w:jc w:val="left"/>');
+    expect(xml).toContain('<w:widowControl w:val="1"/>');
+    expect((await reader.read(bytes)).paragraphs.head!.data.attrs).toMatchObject({ firstLineChars: 200, rightChars: 20 });
+  });
+
   it.each([0x5400, 0x548a])("旧 DOC 导入后保留居中宽表，对齐属性 %i", async (code) => {
     const doc = new Document();
     const table = new DocTable(doc, new Paragraph(1));
@@ -120,6 +141,8 @@ describe("DOCX 排版审计", () => {
         contentWidth: 500, contentHeight: 900, leftMargin: 100, pageWidth: 700, measurer: new FallbackMeasurer(),
       });
       const parsed = model.paragraphs.head!.data.table!;
+      expect(parsed.cellMargin).toEqual({ top: 0, bottom: 0, left: 7.2, right: 7.2 });
+      expect(parsed.rows[0].cells[0].document.fitDocxCellPunctuation).toBe(true);
       expect(parsed.align).toBe("center");
       expect(parsed.columnWidths).toEqual([320, 320]);
     }

@@ -3,7 +3,7 @@ import { binaryView, CompoundFile } from "./CompoundFile";
 // The fc/lcb ordinals in FibRgFcLcb97 are shared by later versions of the FIB.
 export const DOC_TABLE = {
   styles: 1, sections: 6, headers: 11, characterPages: 12, paragraphPages: 13,
-  fonts: 15, settings: 31, pieces: 33, listDefinitions: 73, listOverrides: 74,
+  fonts: 15, settings: 31, pieces: 33, bodyShapes: 40, drawings: 50, listDefinitions: 73, listOverrides: 74,
 } as const;
 
 const FILE_VERSIONS = new Set([0x00c1, 0x00d9, 0x0101, 0x010c, 0x0112]);

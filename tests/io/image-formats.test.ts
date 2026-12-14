@@ -37,6 +37,21 @@ describe("图片格式", () => {
     expect(bmpPixel(resolved.display!, 0, 1)).toEqual([0, 0, 255]);
   });
 
+  it("EMF+ Dual 可以从备用 GDI 记录恢复位图，单独的 EMF+ 不回退到局部纹理", () => {
+    const bytes = base64ToBytes(emfPlusWithBitmap(0x40ff));
+    const view = new DataView(bytes.buffer);
+    const at = 88 + view.getUint32(92, true);
+    for (const field of [40, 44, 72, 76]) view.setUint32(at + field, 2, true);
+    view.setUint32(at + 68, 0xcc0020, true);
+    expect(resolveImage("emf", bytesToBase64(bytes)).display).toBeUndefined();
+    view.setUint16(106, 1, true);
+    const resolved = resolveImage("emf", bytesToBase64(bytes));
+    const svg = atob(resolved.display!.split(",")[1]);
+    expect(svg).toContain('<image x="0" y="0" width="2" height="2"');
+    expect(svg).toContain("data:image/bmp;base64,");
+    expect(resolved.source).toBe("data:image/emf;base64," + bytesToBase64(bytes));
+  });
+
   it("优先回放 EMF+ 绘图记录，保留原件并跳过文件里的纹理位图", () => {
     const emf = emfPlusWithBitmap(0x400a);
     const resolved = resolveImage("emf", emf);

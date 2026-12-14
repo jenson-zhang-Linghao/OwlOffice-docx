@@ -108,7 +108,9 @@ export function movePage(
     return pos;
   }
   const currentMid = current.top + current.height / 2;
-  const target = currentMid + dir * ctx.pageSetup.contentHeight;
+  const index = current.pageIndex;
+  const target = index == null ? currentMid + dir * ctx.pageSetup.contentHeight :
+    currentMid + dir * ctx.pageSetup.at(dir > 0 ? index : index - 1).contentHeight;
   let best: Line | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const line of lines) {

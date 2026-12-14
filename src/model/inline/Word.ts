@@ -20,7 +20,7 @@ export class Word {
   allowLinePunctuationCompression = true;
   punctuationFitRoom = 0;
   useDocxFontFallback = false;
-  /** 写在本字 kernedWidth 里、留给下一个字的中西文间距。换行后从行尾去掉。 */
+  /** 写在本字 kernedWidth 里、与下一个字之间的混排间距或有符号字偶距。换行后从行尾去掉。 */
   spacingAfter = 0;
   left = 0;
   top = 0;

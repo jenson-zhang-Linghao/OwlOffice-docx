@@ -1,6 +1,5 @@
 import { DEFAULT_LOCALE, supportedLocale, t, type Locale } from "../locale";
 import { BandEditors } from "../../editor/BandEditors";
-import { sectionGridPitch } from "../../layout/line/FontGrid";
 import { BodyEditor } from "../../editor/BodyEditor";
 import { FooterEditor } from "../../editor/FooterEditor";
 import { HeaderEditor } from "../../editor/HeaderEditor";
@@ -19,7 +18,7 @@ import type { Drawing } from "../../model/inline/Drawing";
 import type { Table, TableCell } from "../../model/table/Table";
 import { tableFormula, TABLE_DIRECTIONS, TABLE_FUNCTIONS } from "../../model/table/TableFormula";
 import { DEFAULT_FONT_SIZE } from "../../layout/LayoutConstants";
-import { pxToPt, twipToPx } from "../../shared/units";
+import { pxToPt } from "../../shared/units";
 import { fieldArgs, linkLabel, parseLinkInput } from "../../model/field/TextLink";
 import { mergeRunStyle, resolveFontFamily, type RunStyle } from "../../model/style/RunStyle";
 import { WORD_DEFAULT_PARAGRAPH, WORD_DEFAULT_RUN } from "../../model/style/StyleSheet";
@@ -575,12 +574,9 @@ export class Workspace {
       return;
     }
     this.disposeBands();
-    const beforeTop = this.pageSetup.contentTop();
-    const beforeBottom = this.pageSetup.contentBottom();
     this.mountBands(document);
     this.commentMargin.invalidate();
-    this.syncBandExtents();
-    if (beforeTop !== this.pageSetup.contentTop() || beforeBottom !== this.pageSetup.contentBottom()) {
+    if (this.syncBandExtents() || document.evenAndOddHeaders || document.sections[0]?.titlePg) {
       this.relayout.layoutStory({ slot: "body" });
     } else {
       this.refreshPageLabels();
@@ -1443,7 +1439,7 @@ export class Workspace {
     const paragraphs = this.referenceParagraphs(document, [[title], ...items]);
     paragraphs[0].attrs = { before: "180", after: "100", keepNext: "1" };
     for (const item of paragraphs.slice(1)) {
-      item.attrs.tabs = [{ posPx: Math.max(24, this.pageSetup.contentWidth - 4), val: "right", leader: "dot" }];
+      item.attrs.tabs = [{ posPx: Math.max(24, this.pageSetup.at(this.pageForBandEntry()).contentWidth - 4), val: "right", leader: "dot" }];
     }
     this.history.do(new InsertReferenceParagraphs(this, document, this.referenceParagraph(), paragraphs, marks));
     this.input.focus();
@@ -1566,9 +1562,10 @@ export class Workspace {
     this.bandEdit = undefined;
     this.bandReturn = undefined;
     const origin = page == null ? undefined : this.pageOrigins()[page];
+    const setup = this.pageSetup.at(page ?? 0);
     const target = point ?? (origin && {
-      x: origin.x + this.pageSetup.contentLeft(),
-      y: origin.y + (this.pageSetup.contentTop() + this.pageSetup.contentBottom()) / 2,
+      x: origin.x + setup.contentLeft(),
+      y: origin.y + (setup.contentTop() + setup.contentBottom()) / 2,
     });
     const ctx = this.hitContext();
     const hit = target && this.hit.hit(target.x, target.y, ctx);
@@ -1597,7 +1594,7 @@ export class Workspace {
 
   setBandDistance(slot: BandSlot, pixels: number): void {
     const target = this.bandTarget();
-    if (!target || !Number.isFinite(pixels) || pixels < 0 || pixels >= this.pageSetup.height / 2) return;
+    if (!target || !Number.isFinite(pixels) || pixels < 0 || pixels >= (this.currentSection()?.pageHeightPx ?? this.pageSetup.height) / 2) return;
     if (Math.abs(this.bandDistance(slot, target.sectionIndex) - pixels) < 1 / 15) return;
     this.history.do(new HeaderFooterCommand(this, { kind: "distance", pixels }, { ...target, slot }));
   }
@@ -1649,8 +1646,8 @@ export class Workspace {
   }
 
   private textBoxPageAt(x: number, y: number): Rect | undefined {
-    const setup = this.pageSetup;
-    for (const origin of this.pageOrigins()) {
+    for (const [index, origin] of this.pageOrigins().entries()) {
+      const setup = this.pageSetup.at(index);
       const bounds = new Rect(origin.x + setup.contentLeft(), origin.y + setup.contentTop(), setup.contentWidth, setup.contentHeight);
       if (bounds.contains(x, y)) {
         return bounds;
@@ -1683,7 +1680,8 @@ export class Workspace {
     const model = this.body?.document;
     if (!model) return;
     try {
-      const drawing = await drawingFromFile(file, this.pageSetup.contentWidth, this.pageSetup.contentHeight);
+      const setup = this.pageSetup.at(this.pageForBandEntry());
+      const drawing = await drawingFromFile(file, setup.contentWidth, setup.contentHeight);
       if (this.body?.document === model) this.insertPicture(drawing);
     } catch (error) {
       if (this.body?.document === model) this.onPictureReadError?.(error);
@@ -1725,7 +1723,8 @@ export class Workspace {
     if (!hit || hit.drawing !== target || hit.drawing.shape || !hit.drawing.url) return false;
     const original = hit.drawing.url;
     try {
-      const image = await drawingFromFile(file, this.pageSetup.contentWidth, this.pageSetup.contentHeight);
+      const setup = this.pageSetup.at(this.pageAtWorld(hit.y));
+      const image = await drawingFromFile(file, setup.contentWidth, setup.contentHeight);
       if (hit.drawing.url !== original || !this.pictureStillThere(hit)) return false;
       this.commitPictureChange(hit, () => {
         const { drawing } = hit;
@@ -1945,8 +1944,8 @@ export class Workspace {
 
   private positionNavigationPage(page: number): void {
     const zoom = this.viewport.zoom || 1;
-    const top = TOP_PAD + (page - 1) * (this.pageSetup.height + this.pageSetup.pageGap);
-    this.root.scrollTop = Math.max(0, top * zoom - Math.max(0, (this.root.clientHeight - this.pageSetup.height * zoom) / 2));
+    const top = TOP_PAD + this.pageSetup.paperStart(page - 1);
+    this.root.scrollTop = Math.max(0, top * zoom - Math.max(0, (this.root.clientHeight - this.pageSetup.at(page - 1).height * zoom) / 2));
     this.navigationScroll = { page, top: this.root.scrollTop };
   }
 
@@ -1965,8 +1964,8 @@ export class Workspace {
     if (!line) return Infinity;
     const pageHeight = this.pageSetup.contentHeight;
     const page = line.pageIndex ?? Math.floor(line.top / pageHeight);
-    return TOP_PAD + page * (this.pageSetup.height + this.pageSetup.pageGap) +
-      this.pageSetup.contentTop() + line.top - page * pageHeight;
+    return TOP_PAD + this.pageSetup.paperStart(page) +
+      this.pageSetup.at(page).contentTop() + line.top - this.pageSetup.storyStart(page);
   }
 
   private syncNavigation(force = false): void {
@@ -2022,8 +2021,8 @@ export class Workspace {
     if (!current) {
       return anchors;
     }
-    const targetPage = Math.floor(current.y / pageH);
-    const onPage = anchors.filter((anchor) => Math.floor(anchor.y / pageH) === targetPage);
+    const targetPage = current.pageOn(pageH);
+    const onPage = anchors.filter((anchor) => anchor.pageOn(pageH) === targetPage);
     return onPage.length >= 3 ? onPage : anchors;
   }
 
@@ -2224,7 +2223,6 @@ export class Workspace {
       evenAndOdd: this.body?.document?.evenAndOddHeaders ?? false,
       band: this.bandControls(),
       formatPainter: this.formatPainterMode,
-      zoom: this.viewport.zoom || 1,
     };
   }
 
@@ -2246,9 +2244,11 @@ export class Workspace {
       event.preventDefault();
       this.openBand(band.slot, band.pageIndex, point);
     } else if (this.bandEdit) {
-      const origin = this.pageOrigins()[this.pageAtWorld(point.y)];
-      if (origin && point.x >= origin.x && point.x <= origin.x + this.pageSetup.width &&
-        point.y >= origin.y + this.pageSetup.contentTop() && point.y <= origin.y + this.pageSetup.contentBottom()) {
+      const index = this.pageAtWorld(point.y);
+      const origin = this.pageOrigins()[index];
+      const setup = this.pageSetup.at(index);
+      if (origin && point.x >= origin.x && point.x <= origin.x + setup.width &&
+        point.y >= origin.y + setup.contentTop() && point.y <= origin.y + setup.contentBottom()) {
         event.preventDefault();
         this.closeBand(point);
       }
@@ -2275,7 +2275,7 @@ export class Workspace {
   }
 
   private pageAtWorld(y: number): number {
-    return Math.max(0, Math.min(this.pageCount - 1, Math.floor((y - TOP_PAD) / (this.pageSetup.height + this.pageSetup.pageGap))));
+    return this.pageSetup.pageAtY(y - TOP_PAD, this.pageCount);
   }
 
   private pageForBandEntry(): number {
@@ -2511,12 +2511,9 @@ export class Workspace {
 
   private bodyPictureDrop(box: PictureBox, target: PictureBox) {
     const origins = this.pageOrigins();
-    const setup = this.pageSetup;
-    const stride = setup.height + setup.pageGap;
     const centerY = target.y + target.height / 2;
-    const index = Math.max(0, Math.min(origins.length - 1,
-      Math.floor((centerY - origins[0].y + setup.pageGap / 2) / stride),
-    ));
+    const index = this.pageAtWorld(centerY + this.pageSetup.pageGap / 2);
+    const setup = this.pageSetup.at(index);
     const page = origins[index];
     const angle = drawingRotationRadians(target.drawing);
     const halfHeight = (Math.abs(Math.sin(angle)) * target.width + Math.abs(Math.cos(angle)) * target.height) / 2;
@@ -2526,9 +2523,9 @@ export class Workspace {
     const top = Math.max(0, center - target.height / 2);
     let paragraph = box.paragraph;
     const firstTop = paragraph.lines[0]?.top ?? 0;
-    const anchorPage = Math.floor(firstTop / setup.contentHeight);
+    const anchorPage = paragraph.lines[0]?.pageIndex ?? Math.floor(firstTop / setup.contentHeight);
     const nearPageStart = box.drawing.position === "inline" && anchorPage === index && index > 0 &&
-      firstTop - index * setup.contentHeight < box.height;
+      firstTop - this.pageSetup.storyStart(index) < box.height;
     if (anchorPage !== index || nearPageStart) {
       // 页首的高内嵌图离开字流后，原段落可能回到前一页。
       const referenceTop = nearPageStart ? Math.max(top, setup.contentTop() + box.height) : top;
@@ -2540,7 +2537,7 @@ export class Workspace {
           (line.pageIndex ?? Math.floor(line.top / setup.contentHeight)) !== index) {
           continue;
         }
-        const lineY = setup.contentTop() + line.top - index * setup.contentHeight;
+        const lineY = setup.contentTop() + line.top - this.pageSetup.storyStart(index);
         const delta = Math.abs(referenceTop - lineY);
         if (delta < distance) {
           distance = delta;
@@ -2565,8 +2562,8 @@ export class Workspace {
       const anchor = before.anchorSet;
       const keepParagraphAnchor = landing && landing.paragraph === box.paragraph &&
         before.position === "anchor" && anchor?.topFrom === "paragraph" && anchor.wrapType === "none" &&
-        landing.top >= this.pageSetup.contentTop() && landing.top < this.pageSetup.contentBottom() &&
-        Math.floor((box.paragraph.lines[0]?.top ?? 0) / this.pageSetup.contentHeight) === landing.page.index;
+        landing.top >= this.pageSetup.at(landing.page.index).contentTop() && landing.top < this.pageSetup.at(landing.page.index).contentBottom() &&
+        (box.paragraph.lines[0]?.pageIndex ?? Math.floor((box.paragraph.lines[0]?.top ?? 0) / this.pageSetup.contentHeight)) === landing.page.index;
       const drop = keepParagraphAnchor ? undefined : landing;
       this.applyPictureOffset(box, before, dx, dy);
       if (drop && box.drawing.anchorSet) {
@@ -2659,7 +2656,7 @@ export class Workspace {
       const origin = ctx.origins[page];
       if (origin) {
         return {
-          left: hit.x - origin.x - ctx.pageSetup.contentLeft(),
+          left: hit.x - origin.x - ctx.pageSetup.at(page).contentLeft(),
           top: hit.y - origin.y - this.bandAt(hit.story.slot, page).top - (first?.top ?? 0),
         };
       }
@@ -2840,9 +2837,7 @@ export class Workspace {
     }
     this.navigationScroll = undefined;
     const center = this.viewport.cssToWorld(0, this.draw.cssHeight / 2).y;
-    const stride = this.pageSetup.height + this.pageSetup.pageGap;
-    const page = Math.floor((center - TOP_PAD + this.pageSetup.pageGap / 2) / stride) + 1;
-    return Math.max(1, Math.min(this.pageCount, page));
+    return this.pageAtWorld(center + this.pageSetup.pageGap / 2) + 1;
   }
 
   private notifyStatus(change: StatusChange): void {
@@ -2915,7 +2910,7 @@ export class Workspace {
     if (this.body?.document !== model) {
       return;
     }
-    printImages(this.renderPrintImages(), this.pageSetup.width, this.pageSetup.height);
+    printImages(this.renderPrintImages(), this.pageSetup);
   }
 
   findNext(query: FindQuery): FindStatus {
@@ -3014,8 +3009,8 @@ export class Workspace {
     const range = visiblePageRange(pageSetup, this.pageCount, top, bottom);
     this.beginWorldPaint(draw);
     for (let i = range.start; i < range.end; i += 1) {
-      this.painter.paint(draw, pageSetup, origins[i].x, origins[i].y, i);
-      if (this.showPageGrid) this.painter.paintGrid(draw, pageSetup, origins[i].x, origins[i].y);
+      this.painter.paint(draw, pageSetup.at(i), origins[i].x, origins[i].y, i);
+      if (this.showPageGrid) this.painter.paintGrid(draw, pageSetup.at(i), origins[i].x, origins[i].y);
     }
     if (!this.bandEdit || this.bandBodyVisible) {
       this.body?.paintOnPages(origins, this.pageLabels, draw, range);
@@ -3025,7 +3020,7 @@ export class Workspace {
       const origin = origins[i];
       if (this.bandEdit && this.bandBodyVisible) {
         draw.setFill("rgba(255, 255, 255, 0.55)");
-        draw.fillRect(origin.x, origin.y, pageSetup.width, pageSetup.height);
+        draw.fillRect(origin.x, origin.y, pageSetup.at(i).width, pageSetup.at(i).height);
       }
       this.paintBands(draw, origin, i);
       if (editingPage === i) this.paintBandGuides(draw, origin, i);
@@ -3082,15 +3077,17 @@ export class Workspace {
       const { cssWidth, cssHeight } = this.draw;
       const range = visiblePages ?? visiblePageRange(this.pageSetup, this.pageCount, scrollY / zoom, (scrollY + cssHeight) / zoom);
       const paragraph = this.rulerParagraph();
+      const index = this.activeBandPage() ?? paragraph?.lines[0]?.pageIndex ?? range.start;
+      const setup = this.pageSetup.at(index);
       this.ruler.sync({
         width: cssWidth,
         height: cssHeight,
         zoom,
-        pageX: (origins[0]?.x ?? 0) * zoom - scrollX,
+        pageX: (origins[index]?.x ?? 0) * zoom - scrollX,
         pageTops: origins.slice(range.start, range.end).map((origin) => origin.y * zoom - scrollY),
-        setup: this.pageSetup,
-        paragraph,
-        positions: paragraph && indentMarkers(paragraph, this.pageSetup.contentWidth),
+        pageSetups: origins.slice(range.start, range.end).map((_, i) => this.pageSetup.at(i + range.start)),
+        setup, paragraph,
+        positions: paragraph && indentMarkers(paragraph, setup.contentWidth),
       });
     }
   }
@@ -3210,24 +3207,19 @@ export class Workspace {
   }
 
   syncBandExtents(document = this.body?.document): boolean {
-    const extent = (slot: BandSlot, bands: BandEditors[]) => {
-      const base = this.bandDistance(slot, 0, document);
-      return Math.max(0, ...bands.map((editors, index) => {
-        const section = document?.sections[index];
-        const content = editors.maxExtent(section?.titlePg ?? false, document?.evenAndOddHeaders ?? false);
-        return content > 0 ? this.bandDistance(slot, index, document) - base + content : 0;
-      }));
-    };
-    const headerExtent = extent("header", this.headerBands);
-    const footerExtent = extent("footer", this.footerBands);
     const { pageSetup } = this;
     const beforeTop = pageSetup.contentTop();
     const beforeBottom = pageSetup.contentBottom();
+    pageSetup.bandExtent = (index, pageInSection) => {
+      const type = HeaderFooterResolver.typeForPage(document?.sections[index], pageInSection, document?.evenAndOddHeaders ?? false);
+      return { header: this.headerBands[index]?.extent(type) ?? 0, footer: this.footerBands[index]?.extent(type) ?? 0 };
+    };
+    const first = pageSetup.bandExtent(0, 1);
     pageSetup.headerFromEdge = this.bandDistance("header", 0, document);
     pageSetup.footerFromEdge = this.bandDistance("footer", 0, document);
-    pageSetup.headerExtent = headerExtent;
-    pageSetup.footerExtent = footerExtent;
-    return beforeTop !== pageSetup.contentTop() || beforeBottom !== pageSetup.contentBottom();
+    pageSetup.headerExtent = first.header;
+    pageSetup.footerExtent = first.footer;
+    return pageSetup.pages.length > 0 || beforeTop !== pageSetup.contentTop() || beforeBottom !== pageSetup.contentBottom();
   }
 
   afterBodyLayout(pageCount: number): void {
@@ -3321,15 +3313,14 @@ export class Workspace {
   };
 
   private renderPrintImages(): string[] {
-    const width = Math.max(1, Math.round(this.pageSetup.width));
-    const height = Math.max(1, Math.round(this.pageSetup.height));
     const canvas = document.createElement("canvas");
     const draw = new Draw(canvas);
-    draw.resize(width, height, 2);
     const origins = this.pageOrigins();
     const fields = this.snapshotFields();
     const images: string[] = [];
     for (let i = 0; i < origins.length; i += 1) {
+      const { width, height } = this.pageSetup.at(i);
+      draw.resize(width, height, 2);
       draw.clear();
       draw.setFill("#ffffff");
       draw.fillRect(0, 0, width, height);
@@ -3345,13 +3336,14 @@ export class Workspace {
   private paintPagePreviews(previews: PagePreview[]): void {
     const origins = this.pageOrigins();
     const fields = this.snapshotFields();
-    const scale = Math.min(86 / this.pageSetup.width, 100 / this.pageSetup.height);
     for (const { page, canvas } of previews) {
       const index = page - 1;
       const origin = origins[index];
       if (!origin) continue;
       const draw = new Draw(canvas);
-      draw.resize(this.pageSetup.width * scale, this.pageSetup.height * scale);
+      const { width, height } = this.pageSetup.at(index);
+      const scale = Math.min(86 / width, 100 / height);
+      draw.resize(width * scale, height * scale);
       draw.setFill("#fff");
       draw.fillRect(0, 0, draw.cssWidth, draw.cssHeight);
       draw.save();
@@ -3371,17 +3363,20 @@ export class Workspace {
   private drawPageSnapshot(draw: Draw, origins: ReturnType<Workspace["pageOrigins"]>, page: number, fields?: Map<Block, string>): void {
     const origin = origins[page];
     draw.beginPath();
-    draw.rect(origin.x, origin.y, this.pageSetup.width, this.pageSetup.height);
+    draw.rect(origin.x, origin.y, this.pageSetup.at(page).width, this.pageSetup.at(page).height);
     draw.clip();
     this.body?.paintOnPages(origins, this.pageLabels, draw, { start: page, end: page + 1 }, fields);
     this.paintBands(draw, origin, page);
   }
 
   private paintBands(draw: Draw, origin: { x: number; y: number }, page: number): void {
+    if (this.pageSetup.pages[page]?.blank) return;
     const label = this.labelAt(page);
     for (const slot of ["header", "footer"] as const) {
       const band = this.bandAt(slot, page);
-      band.editor?.paintOnPages([origin], [label], draw, undefined, undefined, band.top);
+      if (!band.editor) continue;
+      const pageOrigin = { ...origin, x: origin.x + this.pageSetup.at(page).contentLeft() - band.editor.pageSetup.contentLeft() };
+      band.editor.paintOnPages([pageOrigin], [label], draw, undefined, undefined, band.top);
     }
   }
 
@@ -3392,7 +3387,7 @@ export class Workspace {
     draw.setFont('12px system-ui, sans-serif');
     for (const slot of ["header", "footer"] as const) {
       const { type } = this.bandAt(slot, page);
-      const y = origin.y + (slot === "header" ? this.pageSetup.contentTop() : this.pageSetup.contentBottom());
+      const y = origin.y + (slot === "header" ? this.pageSetup.at(page).contentTop() : this.pageSetup.at(page).contentBottom());
       const prefix = type === "first" ? "首页" : type === "even" ? "偶数页" : "";
       const band = t(prefix + (slot === "header" ? "页眉" : "页脚"));
       const text = t("{label} · 第 {section} 节", { label: band, section: label.sectionIndex + 1 });
@@ -3400,7 +3395,7 @@ export class Workspace {
       draw.setLineDash([4, 3]);
       draw.beginPath();
       draw.moveTo(origin.x, y);
-      draw.lineTo(origin.x + this.pageSetup.width, y);
+      draw.lineTo(origin.x + this.pageSetup.at(page).width, y);
       draw.stroke();
       const top = slot === "header" ? y + 1 : y - 21;
       draw.setFill(active === slot ? "#d6e9fe" : "#edf4fc");
@@ -3719,27 +3714,7 @@ export class Workspace {
     if (!section) {
       return;
     }
-    const gutter = section.gutterPx ?? 0;
-    const top = section.topMarginPx ?? this.pageSetup.headerHeight;
-    const horizontalGutter = document.gutterAtTop ? 0 : gutter;
-    this.pageSetup.assign({
-      width: section.pageWidthPx,
-      height: section.pageHeightPx,
-      leftMargin: (section.leftMarginPx ?? this.pageSetup.leftMargin) + (section.rtlGutter ? 0 : horizontalGutter),
-      rightMargin: (section.rightMarginPx ?? this.pageSetup.rightMargin) + (section.rtlGutter ? horizontalGutter : 0),
-      headerHeight: document.gutterAtTop ? top + (top < 0 ? -gutter : gutter) : top,
-      footerHeight: section.bottomMarginPx,
-      headerFromEdge: section.headerFromEdgePx ?? twipToPx(720),
-      footerFromEdge: section.footerFromEdgePx ?? twipToPx(720),
-      headerExtent: 0,
-      footerExtent: 0,
-      linePitchPx: sectionGridPitch(section),
-      adjustLineHeightInTable: document.adjustLineHeightInTable,
-      balanceSpaceWidth: document.balanceSpaceWidth,
-      characterSpacingControl: document.characterSpacingControl,
-      defaultTabStopTwip: document.defaultTabStopTwip,
-      decimalSymbol: document.decimalSymbol,
-    });
+    this.pageSetup.assign(this.pageSetup.forSection(section, document.gutterAtTop));
   }
 
   private currentSection(): Section | undefined {
@@ -3752,9 +3727,9 @@ export class Workspace {
   }
 
   private mountBands(document: Document): void {
-    const shared = { draw: this.draw, viewport: this.viewport, pageSetup: this.pageSetup };
     const cache = new Map<Document, StoryEditor>();
-    const resolve = (slot: BandSlot, story: Document) => {
+    const resolve = (slot: BandSlot, story: Document, pageSetup: PageSetup) => {
+      const shared = { draw: this.draw, viewport: this.viewport, pageSetup };
       const loaded = cache.get(story);
       if (loaded) return loaded;
       const editor = slot === "header" ? new HeaderEditor(shared) : new FooterEditor(shared);
@@ -3765,8 +3740,9 @@ export class Workspace {
     };
     const count = Math.max(1, document.sections.length);
     for (let index = 0; index < count; index += 1) {
-      const headers = new BandEditors((story) => resolve("header", story));
-      const footers = new BandEditors((story) => resolve("footer", story));
+      const setup = index ? this.pageSetup.forSection(document.sections[index], document.gutterAtTop) : this.pageSetup;
+      const headers = new BandEditors((story) => resolve("header", story, setup));
+      const footers = new BandEditors((story) => resolve("footer", story, setup));
       headers.load(document.sections[index]?.headers ?? new Map());
       footers.load(document.sections[index]?.footers ?? new Map());
       this.headerBands.push(headers);
@@ -3823,8 +3799,8 @@ export class Workspace {
     );
     const bands = slot === "header" ? this.headerBands[label.sectionIndex] : this.footerBands[label.sectionIndex];
     const distance = this.bandDistance(slot, label.sectionIndex);
-    const top = slot === "header" ? distance : this.pageSetup.height - distance - (bands?.extent(type) ?? 0);
-    return { type, sectionIndex: label.sectionIndex, editor: bands?.editor(type), top };
+    const top = slot === "header" ? distance : this.pageSetup.at(pageIndex).height - distance - (bands?.extent(type) ?? 0);
+    return { type, sectionIndex: label.sectionIndex, editor: this.pageSetup.pages[pageIndex]?.blank ? undefined : bands?.editor(type), top };
   }
 
   private pageOrigins() {
@@ -3868,22 +3844,22 @@ export class Workspace {
     }
     const room = width - 20 - this.commentMargin.gutterWidth(width);
     if (this.zoomMode === "page" || this.zoomMode === "width") {
-      const widthFit = room / this.pageSetup.width;
-      const heightFit = (this.root.clientHeight - TOP_PAD * 2) / this.pageSetup.height;
+      const widthFit = room / this.pageSetup.widest;
+      const heightFit = (this.root.clientHeight - TOP_PAD * 2) / this.pageSetup.tallest;
       const fit = this.zoomMode === "page" ? Math.min(widthFit, heightFit) : widthFit;
       return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, fit));
     }
-    if (room >= this.pageSetup.width) {
+    if (room >= this.pageSetup.widest) {
       return 1;
     }
-    return Math.max(MIN_ZOOM, room / this.pageSetup.width);
+    return Math.max(MIN_ZOOM, room / this.pageSetup.widest);
   }
 
   private sidePad(): number {
     const zoom = this.viewport.zoom || 1;
     const width = this.root.clientWidth;
     const world = (width - this.commentMargin.gutterWidth(width)) / zoom;
-    if (world >= this.pageSetup.width + SIDE_PAD * 2) {
+    if (world >= this.pageSetup.widest + SIDE_PAD * 2) {
       return SIDE_PAD;
     }
     return 8 / zoom;
@@ -3918,12 +3894,12 @@ export class Workspace {
     const zoom = this.viewport.zoom || 1;
     const width = this.root.clientWidth;
     const remaining = width - this.commentMargin.gutterWidth(width);
-    return pageOriginX(remaining / zoom, this.pageSetup.width, this.sidePad());
+    return pageOriginX(remaining / zoom, this.pageSetup.widest, this.sidePad());
   }
 
   private contentWidth(): number {
     const gutter = this.commentMargin.gutterWidth(this.root.clientWidth) / (this.viewport.zoom || 1);
-    return this.pageOriginX() + this.pageSetup.width + gutter + this.sidePad();
+    return this.pageOriginX() + this.pageSetup.widest + gutter + this.sidePad();
   }
 
   private contentHeight(): number {

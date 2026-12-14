@@ -9,9 +9,11 @@ import { twipToPx } from "../shared/units";
 import { paragraphGridPitch, type LayoutConstraints } from "./LayoutConstraints";
 import { sectionGridPitch } from "./line/FontGrid";
 import type { Table } from "../model/table/Table";
+import { punctuationMode } from "./line/PunctCompressor";
 import { LineBreaker } from "./line/LineBreaker";
 import { MeasurePass } from "./measure/MeasurePass";
 import { MixSpacing } from "./measure/MixSpacing";
+import { layoutSections, usesPageLayout } from "./page/SectionLayout";
 import { Paginator } from "./page/Paginator";
 import { TableLayouter } from "./table/TableLayouter";
 import { tableOffset } from "./table/TableMetrics";
@@ -23,7 +25,7 @@ type LayoutGeometry = Pick<LayoutConstraints, "contentWidth" | "contentHeight" |
 
 export class StoryLayout {
   // 首次打开和文本编辑由不同的排版实例处理，复用条件跟随已经发布的行数组。
-  private static readonly unwrappedLayouts = new WeakMap<Line[], LayoutGeometry>();
+  private static readonly unwrappedLayouts = new WeakMap<Line[], LayoutGeometry & { wrappedSections?: Set<number> }>();
   private readonly measure = new MeasurePass();
   private readonly mix = new MixSpacing();
   private readonly tokens = new TokenBuilder();
@@ -34,8 +36,29 @@ export class StoryLayout {
   layout(document: Document, constraints: LayoutConstraints): Line[] {
     constraints = this.withDocumentSettings(document, constraints);
     this.measure.run(document, constraints.measurer, constraints.characterSpacingControl, constraints.balanceSpaceWidth);
-    this.mix.apply(document);
-    const tokens = this.tokens.build(document.words.head);
+    this.mix.apply(document, constraints.measurer);
+    if (usesPageLayout(document, constraints)) {
+      const wrappedSections = new Set<number>();
+      const lines = layoutSections(document, constraints, constraints.pageSetup!, (view, c) => {
+        const laid = this.layoutRange(view, c);
+        // 连续节可能共用版心，整组按同一绕排约束处理。独立分页的其他节仍可局部编辑。
+        if (view.anchors.some(a => a.wrap !== "none") || view.paragraphs.each(n => n.data.isTable && n.data.hasAnchor)) {
+          view.paragraphs.each(n => { wrappedSections.add(n.data.sectionIndex); });
+        }
+        return laid;
+      });
+      StoryLayout.unwrappedLayouts.set(lines, { ...constraints, wrappedSections });
+      assignTocPages(document, constraints.contentHeight, lines);
+      this.layoutShapes(document, constraints);
+      return lines;
+    }
+    if (constraints.pageSetup) constraints.pageSetup.pages = [];
+    return this.layoutRange(document, constraints);
+  }
+
+  private layoutRange(document: Document, constraints: LayoutConstraints): Line[] {
+    const range = constraints.wordRange;
+    const tokens = range ? this.tokens.buildWhile(range.start, node => node !== range.end) : this.tokens.build(document.words.head);
     for (const token of tokens) {
       if (token.kind === "table" && token.start.data.table) {
         this.layoutTable(token.start.data.table, token.start.data.paragraph, constraints);
@@ -43,7 +66,7 @@ export class StoryLayout {
     }
 
     this.configureBreaker(constraints);
-    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints), constraints.measurer), constraints);
+    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, punctuationMode(document, constraints.characterSpacingControl), constraints.measurer), constraints);
   }
 
   reflow(
@@ -54,11 +77,12 @@ export class StoryLayout {
     textAnchor?: LinkedNode<Word>,
   ): Line[] {
     constraints = this.withDocumentSettings(document, constraints);
+    const multi = usesPageLayout(document, constraints) || !!constraints.pageSetup?.pages.length;
     const unique = [...new Set(dirty)];
     const edited = unique.length === 1 && unique[0] === textAnchor?.data.paragraph ? unique[0] : undefined;
     let updated: Line[] | undefined;
     const geometry = previous && StoryLayout.unwrappedLayouts.get(previous);
-    if (edited && textAnchor && previous && geometry &&
+    if (edited && textAnchor && previous && geometry && !geometry.wrappedSections?.has(edited.sectionIndex) &&
       geometry.contentWidth === constraints.contentWidth && geometry.contentHeight === constraints.contentHeight &&
       geometry.leftMargin === constraints.leftMargin && geometry.pageWidth === constraints.pageWidth &&
       this.sameTextSettings(geometry, constraints) &&
@@ -66,13 +90,16 @@ export class StoryLayout {
       !edited.isTable && !edited.toc &&
       edited.blocks.every((block) => !block.drawing && !block.charType && !block.field && !block.footnoteId && !block.commentRef)
     ) {
-      updated = this.breakParagraph(document, edited, constraints, textAnchor);
+      const pageIndex = edited.lines[0]?.pageIndex;
+      const page = pageIndex == null ? undefined : constraints.pageSetup?.at(pageIndex);
+      updated = this.breakParagraph(document, edited, page ? { ...constraints, contentWidth: page.contentWidth } : constraints, textAnchor);
       if (this.reusePositions(edited.lines, updated)) {
         edited.changed = false;
         return previous;
       }
     }
 
+    if (multi) return this.layout(document, constraints);
     const hasWrap = document.anchors.some((anchor) => anchor.wrap !== "none" || (anchor.drawing.anchorSet?.wrapType ?? "none") !== "none");
     if ((previous && (!geometry || !this.sameTextSettings(geometry, constraints))) || hasWrap || document.paragraphs.each((node) => node.data.isTable && node.data.hasAnchor)) {
       // 已绕排的片段不能当作普通段落行重新分页。每次从字流建立相同的定位基线。
@@ -127,20 +154,15 @@ export class StoryLayout {
     }
     this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl,
       document.fitDocxCellPunctuation, constraints.balanceSpaceWidth);
-    this.mix.applyWords(words);
+    this.mix.applyWords(words, constraints.measurer);
     const tokens = this.tokens.buildWhile(first, (node) => node.data.paragraph === paragraph);
     this.configureBreaker(constraints);
-    return this.breaker.break(tokens, constraints.contentWidth, this.fitsDocxPunctuation(document, constraints), constraints.measurer);
+    return this.breaker.break(tokens, constraints.contentWidth, punctuationMode(document, constraints.characterSpacingControl), constraints.measurer);
   }
 
   private configureBreaker(constraints: LayoutConstraints): void {
     this.breaker.setGridPitch(constraints.linePitchPx, constraints.sectionGridPitches);
     this.breaker.setDefaultTab(twipToPx(constraints.defaultTabStopTwip ?? 720), constraints.decimalSymbol);
-  }
-
-  private fitsDocxPunctuation(document: Document, constraints: LayoutConstraints): boolean {
-    const spacing = constraints.characterSpacingControl;
-    return document.fitDocxCellPunctuation && spacing !== undefined && spacing !== "doNotCompress";
   }
 
   private reusePositions(current: Line[], updated: Line[]): boolean {
@@ -162,12 +184,13 @@ export class StoryLayout {
   private place(document: Document, lines: Line[], constraints: LayoutConstraints): Line[] {
     this.applyTableHeights(lines, constraints.contentWidth);
     const placed =
-      constraints.paginate === false ? this.stack(lines) : this.paginator.paginate(lines, constraints.contentHeight);
+      constraints.paginate === false ? this.stack(lines) : this.paginator.paginate(lines, constraints.contentHeight, constraints.pages);
     this.assignParagraphLines(document, placed);
     this.layoutFloatingTables(document, constraints);
     const flowed = this.anchors.finish(document, placed, constraints);
     this.assignParagraphLines(document, flowed.lines);
     document.anchors = flowed.anchors;
+    if (constraints.wordRange) return flowed.lines;
     if (constraints.paginate !== false) {
       assignTocPages(document, constraints.contentHeight, flowed.lines);
     }
@@ -193,6 +216,7 @@ export class StoryLayout {
           const area = textBoxGeometry(block.drawing);
           this.layout(inner, {
             ...constraints,
+            pages: undefined, pageAt: undefined, pageSetup: undefined, wordRange: undefined, pageBase: undefined,
             contentWidth: area.width,
             contentHeight: Math.max(area.height, 1000),
             paginate: false,
@@ -271,6 +295,7 @@ export class StoryLayout {
     new TableLayouter((cell, width) =>
       this.layout(cell, {
         ...constraints,
+        pages: undefined, pageAt: undefined, pageSetup: undefined, wordRange: undefined, pageBase: undefined,
         contentWidth: width,
         contentHeight: Number.POSITIVE_INFINITY,
         paginate: false,

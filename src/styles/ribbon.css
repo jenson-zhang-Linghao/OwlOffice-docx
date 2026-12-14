@@ -87,13 +87,9 @@
   opacity: 0.4;
 }
 
-.ho-word-qat select {
-  width: 72px;
+.ho-word-qat [data-locale] {
   background: #fff;
   color: #222;
-}
-
-.ho-word-qat [data-locale] {
   width: auto;
   max-width: 105px;
 }

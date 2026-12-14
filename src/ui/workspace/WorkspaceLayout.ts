@@ -13,19 +13,20 @@ export function pageOriginX(clientWidth: number, pageWidth: number, sidePad = SI
 
 export function pageOrigins(pageSetup: PageSetup, pageCount: number, originX: number): PageOrigin[] {
   const origins: PageOrigin[] = [];
+  const widest = pageSetup.widest;
   for (let i = 0; i < pageCount; i += 1) {
     origins.push({
-      x: originX,
-      y: TOP_PAD + i * (pageSetup.height + pageSetup.pageGap),
+      x: originX + (widest - pageSetup.at(i).width) / 2,
+      y: TOP_PAD + pageSetup.paperStart(i),
     });
   }
   return origins;
 }
 
 export function visiblePageRange(setup: PageSetup, count: number, top: number, bottom: number): PageRange {
-  const stride = setup.height + setup.pageGap;
-  return {
-    start: Math.min(count, Math.max(0, Math.ceil((top - TOP_PAD - setup.height) / stride))),
-    end: Math.min(count, Math.max(0, Math.floor((bottom - TOP_PAD) / stride) + 1)),
-  };
+  if (!count) return { start: 0, end: 0 };
+  const first = setup.pageAtY(top - TOP_PAD, count);
+  const start = first + Number(TOP_PAD + setup.paperStart(first) + setup.at(first).height < top);
+  const end = bottom < TOP_PAD ? 0 : setup.pageAtY(bottom - TOP_PAD, count) + 1;
+  return { start, end };
 }

@@ -4,13 +4,13 @@ import { Line } from "../../src/model/line/Line";
 import { pageBreakAdvance, Paginator } from "../../src/layout/page/Paginator";
 
 describe("段落分页", () => {
-  it("页顶去掉段前距", () => {
+  it("文档开头保留段前距，自然换页时去掉段前距", () => {
     const paragraph = new Paragraph(1);
     const line = textLine(paragraph, { first: true, last: true, height: 40, before: 12 });
-    const placed = new Paginator().paginate([line], 100);
-    expect(placed[0].top).toBe(0);
-    expect(placed[0].beforeHeight).toBe(0);
-    expect(placed[0].height).toBe(28);
+    const next = textLine(new Paragraph(2), { first: true, last: true, height: 80, before: 12 });
+    const placed = new Paginator().paginate([line, next], 100);
+    expect(placed[0]).toMatchObject({ top: 0, beforeHeight: 12, height: 40 });
+    expect(placed[1]).toMatchObject({ top: 100, beforeHeight: 0, height: 68 });
   });
 
   it("段前分页把该段推到下一页", () => {
@@ -19,10 +19,10 @@ describe("段落分页", () => {
     second.attrs.pageBreakBefore = "1";
     const lines = [
       textLine(first, { first: true, last: true, height: 30 }),
-      textLine(second, { first: true, last: true, height: 30 }),
+      textLine(second, { first: true, last: true, height: 30, before: 8 }),
     ];
     const placed = new Paginator().paginate(lines, 100);
-    expect(placed[1].top).toBe(100);
+    expect(placed[1]).toMatchObject({ top: 100, beforeHeight: 8, height: 30 });
   });
 
   it("段中不分页时整段挪到下一页", () => {

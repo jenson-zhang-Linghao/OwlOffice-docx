@@ -29,6 +29,10 @@ export class LinePositioner {
       }
       const word = node.data;
       word.left = x;
+      // 前括号收紧的是左侧空白，字形随之左移，右侧笔画与后一个字保持原间距。
+      if (word.punctuationFitRoom > 0 && isOpenPunChar(word.char)) {
+        word.inkOffsetX = Math.min(0, word.kernedWidth - word.width);
+      }
       x += word.kernedWidth;
       maxCharHeight = Math.max(maxCharHeight, word.height);
       node = node.next;

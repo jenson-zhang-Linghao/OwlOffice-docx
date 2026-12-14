@@ -8,6 +8,7 @@ import type { LayoutConstraints } from "../LayoutConstraints";
 import { LineMetrics } from "../line/LineMetrics";
 import { PlacedAnchor } from "../../model/inline/PlacedAnchor";
 import { drawingOutline, placeOutline, rectangleOutline } from "../../model/graphic/DrawingOutline";
+import { PageFlow } from "../page/PageFlow";
 import { paginateTableRows } from "../page/TablePagination";
 import { cellInsets } from "../table/TableMetrics";
 import { FlowBox, WrapFlow } from "./WrapFlow";
@@ -29,8 +30,10 @@ interface PlacedTable {
 
 export class AnchorLayout {
   private readonly flow = new WrapFlow();
+  private pages = new PageFlow(Infinity);
 
   finish(document: Document, lines: Line[], constraints: LayoutConstraints): { lines: Line[]; anchors: PlacedAnchor[]; wrapped: boolean } {
+    this.pages = constraints.pages ?? new PageFlow(constraints.paginate === false ? Infinity : Math.max(1, constraints.contentHeight));
     const characterPositions = new Map<Drawing, CharPoint>();
     const referencePages = new Map<Drawing, number>();
     let anchors = this.placeAll(document, constraints, undefined, characterPositions, referencePages);
@@ -110,9 +113,9 @@ export class AnchorLayout {
     return table.lines.map((line) => ({
       left: table.x - (anchor?.distLeft ?? 0),
       right: table.x + table.width + (anchor?.distRight ?? 0),
-      top: Number.isFinite(pageH) ? Math.max(line.pageIndex! * pageH, line.top - (anchor?.distTop ?? 0)) : line.top - (anchor?.distTop ?? 0),
+      top: Number.isFinite(pageH) ? Math.max(this.pages.start(line.pageIndex!), line.top - (anchor?.distTop ?? 0)) : line.top - (anchor?.distTop ?? 0),
       bottom: Number.isFinite(pageH)
-        ? Math.min((line.pageIndex! + 1) * pageH, line.top + line.height + (anchor?.distBottom ?? 0))
+        ? Math.min(this.pages.start(line.pageIndex! + 1), line.top + line.height + (anchor?.distBottom ?? 0))
         : line.top + line.height + (anchor?.distBottom ?? 0),
       wrap: "square",
       side: "both",
@@ -131,7 +134,7 @@ export class AnchorLayout {
     word.paragraph = paragraph;
     const node = new LinkedNode(word);
     const slices = Number.isFinite(pageH)
-      ? paginateTableRows(data, y, pageH, pageIndex).slices
+      ? paginateTableRows(data, y, pageH, pageIndex, this.pages).slices
       : [{ from: 0, to: data.rows.length, clipTop: 0, headerRows: 0, height, top: y }];
     return slices.map((slice, index) => {
       const line = new Line();
@@ -140,7 +143,7 @@ export class AnchorLayout {
       line.startNode = node;
       line.length = 1;
       line.top = slice.top;
-      line.pageIndex = Number.isFinite(pageH) ? Math.max(pageIndex, Math.floor(slice.top / pageH)) : undefined;
+      line.pageIndex = Number.isFinite(pageH) ? Math.max(pageIndex, this.pages.index(slice.top)) : undefined;
       line.height = line.fullHeight = slice.height;
       line.leftBlankWidth = x;
       line.tableRowFrom = slice.from;
@@ -177,19 +180,20 @@ export class AnchorLayout {
       const height = table.rowHeights.reduce((sum, row) => sum + row, 0);
       const anchor = table.anchorSet;
       const next = paragraph.getNextParagraph();
-      const host = (anchor?.topFrom === "text" && next && !next.isTable ? next.lines[0] : undefined)
+      const host = (anchor?.topFrom === "text" && next?.sectionIndex === paragraph.sectionIndex && !next.isTable ? next.lines[0] : undefined)
         ?? this.hostLine(paragraph);
-      const { pageH, pageStart } = this.pageMetrics(host, constraints);
-      const pageIndex = Number.isFinite(pageH) ? Math.max(0, Math.floor(pageStart / pageH)) : 0;
+      const { pageH, pageStart } = this.pageMetrics(host);
+      const pageIndex = Number.isFinite(pageH) ? this.pages.index(pageStart) : 0;
       const positioned = { width, height, anchorSet: anchor };
       const leading = table.rows[0]?.cells[0];
       // A Word table's absolute X refers to the text inset inside its leading cell.
       const inset = !anchor?.leftAlign && anchor?.left !== undefined && leading ? cellInsets(table, leading).left : 0;
-      const left = constraints.leftMargin ?? 0;
+      const local = this.constraintsAt(constraints, pageIndex);
+      const left = local.leftMargin ?? 0;
       const paperWidth = constraints.pageWidth ?? constraints.contentWidth + 2 * left;
       const x = Math.max(-left, Math.min(paperWidth - left - width,
-        this.resolveX(positioned, paragraph, constraints, null, pageIndex) - inset));
-      const y = this.resolveY(positioned, host?.top ?? 0, pageStart, pageH, constraints.contentHeight, null, constraints);
+        this.resolveX(positioned, paragraph, local, null, pageIndex) - inset));
+      const y = this.resolveY(positioned, host?.top ?? 0, pageStart, pageH, local.contentHeight, null, local);
       placed.push({ paragraph, x, y, width, pageIndex, lines: this.tableLines(paragraph, x, y, height, pageH, pageIndex) });
     });
     return placed;
@@ -224,21 +228,22 @@ export class AnchorLayout {
     return found.map(({ drawing, paragraph }) => ({ drawing, paragraph }));
   }
 
-  private pageMetrics(
-    host: Line | undefined,
-    constraints: LayoutConstraints,
-    origin?: number,
-  ): { pageH: number; pageStart: number } {
-    const raw = constraints.contentHeight;
-    const pageH = constraints.paginate === false || !Number.isFinite(raw) ? Number.POSITIVE_INFINITY : Math.max(1, raw);
-    const ref = origin ?? host?.top;
-    const pageStart = ref != null && Number.isFinite(pageH) ? Math.floor(ref / pageH) * pageH : 0;
-    return { pageH, pageStart };
+  private constraintsAt(c: LayoutConstraints, index: number): LayoutConstraints {
+    const page = c.pageAt?.(index);
+    if (!page) return c;
+    return { ...c, contentHeight: page.contentHeight, leftMargin: page.leftMargin,
+      topMargin: page.contentTop(), storyTop: page.contentTop() };
+  }
+
+  private pageMetrics(host: Line | undefined, origin?: number): { pageH: number; pageStart: number } {
+    const ref = origin ?? host?.top ?? 0;
+    return { pageH: this.pages.heightAtY(ref), pageStart: this.pages.start(this.pages.index(ref)) };
   }
 
   private hostLine(paragraph: Paragraph): Line | undefined {
     if (paragraph.isTable) {
       const previous = paragraph.getPreParagraph();
+      if (previous?.sectionIndex !== paragraph.sectionIndex) return undefined;
       const text = previous?.lines.filter((line) => line.type !== "table");
       return text?.at(-1) ?? previous?.lines.at(-1);
     }
@@ -264,8 +269,9 @@ export class AnchorLayout {
       characterPositions?.set(drawing, atChar);
     }
     const referenceY = set?.topFrom === "line" || set?.topFrom === "character" ? atChar?.y : origin;
-    const { pageH, pageStart } = this.pageMetrics(host, constraints, referenceY);
-    const referencePage = Number.isFinite(pageH) ? Math.max(0, Math.floor(pageStart / pageH)) : 0;
+    const { pageH, pageStart } = this.pageMetrics(host, referenceY);
+    const referencePage = Number.isFinite(pageH) ? this.pages.index(pageStart) : 0;
+    constraints = this.constraintsAt(constraints, referencePage);
     const baseTop = origin ?? host?.top ?? 0;
     placed.paragraphTop = baseTop;
     placed.storyTop = constraints.storyTop ?? constraints.topMargin ?? 0;
@@ -277,7 +283,7 @@ export class AnchorLayout {
       : this.resolveY(drawing, baseTop, pageStart, pageH, constraints.contentHeight, atChar, constraints);
     const paragraphOffset = !set?.simplePosition && (!set?.topFrom || set.topFrom === "paragraph" || set.topFrom === "text") && !set?.topAlign;
     placed.pageIndex = paragraphOffset && placed.y >= pageStart && Number.isFinite(pageH)
-      ? Math.max(0, Math.floor(placed.y / pageH))
+      ? this.pages.index(placed.y)
       : referencePage;
     const paperHeight = constraints.pageHeight;
     if (Number.isFinite(pageH) && paperHeight && paperHeight > 0 &&
@@ -289,8 +295,9 @@ export class AnchorLayout {
       const top = set.top ?? 0;
       const pageOffset = drawing.dropPage == null ? Math.floor(top / paperHeight) : 0;
       placed.referencePage = basePage;
-      placed.pageIndex = drawing.dropPage ?? Math.max(0, basePage + pageOffset);
-      placed.y = placed.pageIndex * pageH + top - pageOffset * paperHeight -
+      placed.pageIndex = drawing.dropPage == null ? Math.max(0, basePage + pageOffset)
+        : Math.max(0, drawing.dropPage - (constraints.pageBase ?? 0));
+      placed.y = this.pages.start(placed.pageIndex) + top - pageOffset * paperHeight -
         (constraints.storyTop ?? constraints.topMargin ?? 0);
     }
     const contour = placed.wrap === "tight" || placed.wrap === "through";
@@ -353,7 +360,7 @@ export class AnchorLayout {
     const set = drawing.anchorSet;
     const leftMargin = constraints.leftMargin ?? 0;
     const pageWidth = constraints.pageWidth ?? constraints.contentWidth + leftMargin * 2;
-    const insideLeft = pageIndex % 2 === 0;
+    const insideLeft = (pageIndex + (constraints.pageBase ?? 0)) % 2 === 0;
     let from = set?.leftFrom;
     let align = set?.leftAlign;
     if (from === "insideMargin" || from === "outsideMargin") {

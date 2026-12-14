@@ -126,7 +126,6 @@ function mountApp() {
     rejectRevision: () => workspace.rejectRevision(),
     toggleTitlePage: () => workspace.toggleTitlePage(),
     toggleEvenOdd: () => workspace.toggleEvenOdd(),
-    setZoom: (z) => workspace.setZoom(z),
     print: () => workspace.print(),
     cut: () => void workspace.cut(),
     copy: () => void workspace.copy(),

@@ -7,14 +7,15 @@ import type { Word } from "../../model/inline/Word";
 import { flagOff, flagOn } from "../../model/style/ParagraphAttrs";
 import type { PlacedAnchor } from "../../model/inline/PlacedAnchor";
 import { twipToPx } from "../../shared/units";
-import { PunctCompressor } from "../line/PunctCompressor";
+import { PunctCompressor, punctuationMode, type PunctuationMode } from "../line/PunctCompressor";
 import type { LayoutConstraints } from "../LayoutConstraints";
 import { MixSpacing } from "../measure/MixSpacing";
 import { LineMetrics } from "../line/LineMetrics";
 import { LinePositioner } from "../line/LinePositioner";
-import { LayoutToken, gluedWidth } from "../token/LayoutToken";
+import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
 import { TokenBuilder } from "../token/TokenBuilder";
-import { pageBreakAdvance } from "../page/Paginator";
+import { PageFlow } from "../page/PageFlow";
+import { tableOffset } from "../table/TableMetrics";
 import { paginateTableRows } from "../page/TablePagination";
 import { WrapScanline } from "./WrapScanline";
 
@@ -48,6 +49,8 @@ const MIN_SEGMENT = 8;
 
 /** 按锚定图占位重新断行，文字排进左右空隙，放不下的折到下一行。 */
 export class WrapFlow {
+  private punctuation: PunctuationMode = "off";
+  private pages = new PageFlow(Infinity);
   private readonly scanline = new WrapScanline();
   private readonly metrics = new LineMetrics();
   private readonly positioner = new LinePositioner();
@@ -61,18 +64,30 @@ export class WrapFlow {
     extras: FlowBox[],
     constraints: LayoutConstraints,
   ): { lines: Line[]; origins: Map<Paragraph, number> } {
+    this.punctuation = punctuationMode(document, constraints.characterSpacingControl ?? document.characterSpacingControl);
     this.metrics.gridPitchPx = constraints.linePitchPx;
     this.metrics.sectionGridPitches = constraints.sectionGridPitches;
     this.positioner.setDefaultTab(twipToPx(document.defaultTabStopTwip ?? constraints.defaultTabStopTwip ?? 720),
       document.decimalSymbol ?? constraints.decimalSymbol);
-    this.resetWidths(document);
-    this.mix.apply(document);
+    const range = constraints.wordRange;
+    const head = range ? range.start : document.words.head;
+    const words: Word[] = [];
+    for (let node = head; node && node !== range?.end; node = node.next) {
+      const word = node.data;
+      if (word.kind === "text" && !word.isEnterChar()) {
+        word.spacingAfter = 0;
+        word.kernedWidth = word.width;
+      }
+      words.push(word);
+    }
+    this.mix.applyWords(words, constraints.measurer);
     const pageH = constraints.paginate === false ? Number.POSITIVE_INFINITY : Math.max(1, constraints.contentHeight);
+    this.pages = constraints.pages ?? new PageFlow(pageH);
     const boxes = [
       ...anchors.filter((anchor) => !anchor.drawing.hidden && anchor.wrap !== "none").map((anchor) => this.boxOf(anchor, pageH)),
       ...extras,
     ].filter((box) => box.bottom > box.top);
-    const source = this.tokens.build(document.words.head);
+    const source = this.tokens.buildWhile(head, node => node !== range?.end);
     const origins = new Map<Paragraph, number>();
     const lines = this.flow(source, boxes, constraints.contentWidth, pageH, origins);
     return { lines, origins };
@@ -80,8 +95,8 @@ export class WrapFlow {
 
   private boxOf(anchor: PlacedAnchor, pageH: number): FlowBox {
     const set = anchor.drawing.anchorSet;
-    const pageStart = Number.isFinite(pageH) ? anchor.pageOn(pageH) * pageH : Number.NEGATIVE_INFINITY;
-    const pageEnd = Number.isFinite(pageH) ? pageStart + pageH : Number.POSITIVE_INFINITY;
+    const pageStart = Number.isFinite(pageH) ? this.pages.start(anchor.pageOn(pageH)) : Number.NEGATIVE_INFINITY;
+    const pageEnd = Number.isFinite(pageH) ? this.pages.start(anchor.pageOn(pageH) + 1) : Number.POSITIVE_INFINITY;
     return {
       left: anchor.wrapLeft,
       right: anchor.wrapRight,
@@ -95,16 +110,6 @@ export class WrapFlow {
       distTop: set?.distTop ?? 0,
       distBottom: set?.distBottom ?? 0,
     };
-  }
-
-  private resetWidths(document: Document): void {
-    document.words.each((node) => {
-      const word = node.data;
-      if (word.kind === "text" && !word.isEnterChar()) {
-        word.spacingAfter = 0;
-        word.kernedWidth = word.width;
-      }
-    });
   }
 
   private flow(
@@ -122,7 +127,7 @@ export class WrapFlow {
       const token = tokens[index];
       const paragraph = token.start.data.paragraph;
       if (!passedCover && Number.isFinite(pageH) && !paragraph?.coverTemplate && lines.at(-1)?.paragraph?.coverTemplate) {
-        y = this.skipTo(y, pageH);
+        y = this.pages.next(y);
         passedCover = true;
       }
       const isText = token.kind !== "page" && token.kind !== "table";
@@ -134,7 +139,7 @@ export class WrapFlow {
       const previousBand = bandOwner(lines);
       let beforeHeight: number | undefined;
       if (opens && paragraph && prev?.isLast && prev.paragraph && prev.paragraph !== paragraph &&
-        !prev.type && !atPageTop(y, pageH) && Math.abs(prev.top + (previousBand?.height ?? prev.height) - y) < 0.01) {
+        !prev.type && !this.pages.atTop(y) && Math.abs(prev.top + (previousBand?.height ?? prev.height) - y) < 0.01) {
         beforeHeight = this.metrics.collapsedGap(prev.paragraph, paragraph, prev.afterHeight, this.metrics.beforeHeight(paragraph, true));
         y -= prev.afterHeight;
         this.shrinkAfter(lines, prev);
@@ -148,7 +153,7 @@ export class WrapFlow {
         continue;
       }
       if (token.kind === "table") {
-        y = this.placeTable(token, y, pageH, lines);
+        y = this.placeTable(token, y, pageH, lines, contentWidth);
         index += 1;
         continue;
       }
@@ -156,7 +161,7 @@ export class WrapFlow {
       const isFirst = this.opensParagraph(lines, token);
       const estimate = () => this.estimate(token, isFirst, beforeHeight);
       let probe = estimate();
-      if (isFirst && atPageTop(y, pageH)) {
+      if (isFirst && !flagOn(paragraph?.attrs.pageBreakBefore) && this.pages.suppressBefore(y)) {
         probe = Math.max(1, probe - (beforeHeight ?? this.metrics.beforeHeight(paragraph, true)));
       }
       let lineY = y;
@@ -193,7 +198,7 @@ export class WrapFlow {
           probe = estimate();
           continue;
         }
-        if (isFirst && atPageTop(lineY, pageH)) {
+        if (isFirst && !flagOn(paragraph?.attrs.pageBreakBefore) && this.pages.suppressBefore(lineY)) {
           for (const line of band) {
             this.stripBefore(line);
           }
@@ -222,7 +227,7 @@ export class WrapFlow {
         lines.push(band[i]);
       }
       y = this.pullOrphan(lines, band, lineY, bandH, pageH, boxes);
-      y = this.afterSection(band[band.length - 1], y, pageH);
+      y = this.pages.afterSection(band[band.length - 1], y);
       index = cursor;
     }
     return lines;
@@ -255,11 +260,11 @@ export class WrapFlow {
   }
 
   private skipPage(y: number, height: number, pageH: number): number {
-    if (!Number.isFinite(pageH) || height > pageH) {
+    if (!Number.isFinite(pageH) || height > this.pages.heightAtY(y)) {
       return y;
     }
-    const rem = pageH - (y % pageH);
-    if (rem < height && rem < pageH) {
+    const rem = this.pages.remaining(y);
+    if (rem < height && rem < this.pages.heightAtY(y)) {
       return y + rem;
     }
     return y;
@@ -372,6 +377,10 @@ export class WrapFlow {
     let cursor = start;
     let ended = false;
     const paragraph = tokens[start]?.start.data.paragraph ?? null;
+    const kinsoku = !flagOff(paragraph?.attrs.kinsoku);
+    const align = paragraph?.attrs.textAlign;
+    const fitInLine = this.punctuation !== "off" && (align === "both" || align === "justify");
+    const canHang = segment.right >= bounds.right - 0.01 && (!fitInLine || !kinsoku || this.punctuation !== "cell");
     while (cursor < tokens.length) {
       const token = tokens[cursor];
       if (token.start.data.paragraph !== paragraph) {
@@ -386,19 +395,23 @@ export class WrapFlow {
         ended = true;
         break;
       }
-      const need = this.lookahead(tokens, cursor);
+      const keepClosing = fitInLine && kinsoku && (!canHang || !tokens[cursor + 1]?.canOverflow);
+      const last = gluedLastIndex(tokens, cursor, keepClosing);
+      const need = gluedWidth(tokens, cursor, last, this.punctuation === "body");
       if (line.length > 0 && need > roomOf() + 0.01) {
-        const kinsoku = !flagOff(line.paragraph?.attrs.kinsoku);
         const short = need - roomOf();
-        if (kinsoku && short > 0 && this.compressor.tryCompress(line, short)) {
+        // 轮廓变化可能触发重试，临时压缩不能改变源 token 的宽度。
+        const pending = fitInLine ? tokens.slice(cursor, last + 1).map(item => {
+          this.rememberWidths(item, wordWidths);
+          return Object.assign(new LayoutToken(item.start), item);
+        }) : undefined;
+        if ((fitInLine || kinsoku) && this.compressor.tryCompress(line, short, kinsoku, pending, this.punctuation)) {
           this.syncWidth(line);
-          if (need <= roomOf() + 0.01) {
-            this.append(line, token, wordWidths);
-            cursor += 1;
-            continue;
-          }
+          for (const item of pending ?? [token]) this.append(line, item, wordWidths);
+          cursor += pending?.length ?? 1;
+          continue;
         }
-        if (token.canOverflow && segment.right >= bounds.right - 0.01) {
+        if (token.canOverflow && !line.overflowPun && canHang) {
           this.append(line, token, wordWidths);
           line.overflowPun = true;
           cursor += 1;
@@ -464,13 +477,13 @@ export class WrapFlow {
       return y;
     }
     line.top = y;
-    line.height = pageBreakAdvance(y, pageH, lines.at(-1)?.type === "page");
+    line.height = this.pages.breakAdvance(y, lines.at(-1)?.type === "page");
     line.fullHeight = line.height;
     lines.push(line);
     return y + line.height;
   }
 
-  private placeTable(token: LayoutToken, y: number, pageH: number, lines: Line[]): number {
+  private placeTable(token: LayoutToken, y: number, pageH: number, lines: Line[], contentWidth: number): number {
     const table = token.start.data.table;
     const heights = table?.rowHeights ?? [];
     if (!table || heights.length === 0 || !Number.isFinite(pageH)) {
@@ -484,10 +497,11 @@ export class WrapFlow {
       lines.push(line);
       return y + height;
     }
-    const laid = paginateTableRows(table, y, pageH);
+    const laid = paginateTableRows(table, y, pageH, undefined, this.pages);
     laid.slices.forEach((slice, index) => {
       const line = this.marker(token, "table");
       line.top = slice.top;
+      line.leftBlankWidth = tableOffset(table, contentWidth);
       line.height = slice.height;
       line.fullHeight = slice.height;
       line.tableRowFrom = slice.from;
@@ -499,7 +513,7 @@ export class WrapFlow {
       lines.push(line);
     });
     const last = laid.slices.length ? lines.at(-1) : undefined;
-    return last ? this.afterSection(last, laid.y, pageH) : laid.y;
+    return last ? this.pages.afterSection(last, laid.y) : laid.y;
   }
 
   private marker(token: LayoutToken, type: "page" | "table"): Line {
@@ -511,28 +525,6 @@ export class WrapFlow {
     line.isFirst = true;
     line.isLast = true;
     return line;
-  }
-
-  private afterSection(line: Line, y: number, pageH: number): number {
-    const kind = line.paragraph?.sectionBreak;
-    if (!line.isLast || !kind || kind === "continuous" || line.type === "page" || !Number.isFinite(pageH)) {
-      return y;
-    }
-    const skip = () => {
-      const rest = pageH - (y % pageH);
-      if (rest < pageH) {
-        y += rest;
-      }
-    };
-    skip();
-    if (kind === "evenPage" || kind === "oddPage") {
-      const next = Math.floor(y / pageH) + 1;
-      const even = next % 2 === 0;
-      if (kind === "evenPage" ? !even : even) {
-        skip();
-      }
-    }
-    return y;
   }
 
   private paragraphStartY(
@@ -550,32 +542,36 @@ export class WrapFlow {
     const token = tokens[index];
     const paragraph = token.start.data.paragraph;
     const attrs = paragraph?.attrs;
-    if (flagOn(attrs?.pageBreakBefore) && y > 0 && !atPageTop(y, pageH)) {
-      y = this.skipTo(y, pageH);
+    if (flagOn(attrs?.pageBreakBefore) && y > 0 && !this.pages.atTop(y)) {
+      y = this.pages.next(y);
+    }
+    // 随段落移动的环绕图片在页尾放不下时，先移动锚点，避免图片被页底截断。
+    for (const block of paragraph?.blocks ?? []) {
+      const drawing = block.drawing;
+      const set = drawing?.anchorSet;
+      if (!drawing || drawing.hidden || drawing.position !== "anchor" || set?.topFrom !== "paragraph" ||
+          set.topAlign || set.simplePosition || !set.wrapType || set.wrapType === "none" || (set.top ?? 0) < 0) continue;
+      const extent = (set.top ?? 0) + drawing.height + (set.distBottom ?? 0);
+      if (extent > this.pages.remaining(y) && extent <= this.pages.heightAtY(y)) y = this.pages.next(y);
     }
     if (flagOn(attrs?.keepLines)) {
       const span = this.paragraphEstimate(tokens, index, contentWidth);
-      const atTop = atPageTop(y, pageH);
+      const atTop = this.pages.atTop(y);
       const before = this.metrics.beforeHeight(paragraph, true);
-      const need = atTop ? Math.max(1, span - before) : span;
-      if (need <= pageH && pageH - (y % pageH) < need && !atTop) {
-        y = this.skipTo(y, pageH);
+      const need = !flagOn(attrs?.pageBreakBefore) && this.pages.suppressBefore(y) ? Math.max(1, span - before) : span;
+      if (need <= this.pages.heightAtY(y) && this.pages.remaining(y) < need && !atTop) {
+        y = this.pages.next(y);
       }
     }
     y = this.holdWrapPrevious(lines, y, pageH, this.estimate(token, true), boxes);
     if (!flagOff(attrs?.widowControl) && this.likelyMultiLine(tokens, index, contentWidth)) {
       const probe = this.estimate(token, true);
-      const rem = pageH - (y % pageH);
-      if (rem >= probe && rem < probe * 2 && rem < pageH) {
-        y = this.skipTo(y, pageH);
+      const rem = this.pages.remaining(y);
+      if (rem >= probe && rem < probe * 2 && rem < this.pages.heightAtY(y)) {
+        y = this.pages.next(y);
       }
     }
     return y;
-  }
-
-  private skipTo(y: number, pageH: number): number {
-    const rem = pageH - (y % pageH);
-    return rem < pageH ? y + rem : y;
   }
 
   private paragraphEstimate(tokens: LayoutToken[], index: number, contentWidth: number): number {
@@ -634,16 +630,16 @@ export class WrapFlow {
       return y;
     }
     const startTop = lines.find((line) => line.paragraph === prev.paragraph && line.isFirst)?.top;
-    if (startTop == null || atPageTop(startTop, pageH)) {
+    if (startTop == null || this.pages.atTop(startTop)) {
       return y;
     }
-    if (Math.floor(startTop / pageH) !== Math.floor(y / pageH)) {
+    if (this.pages.index(startTop) !== this.pages.index(y)) {
       return y;
     }
-    if (pageH - (y % pageH) >= probe) {
+    if (this.pages.remaining(y) >= probe) {
       return y;
     }
-    const nextTop = (Math.floor(startTop / pageH) + 1) * pageH;
+    const nextTop = this.pages.next(startTop);
     const shift = nextTop - startTop;
     const movedLines = lines.filter((line) => line.paragraph === prev.paragraph && line.top >= startTop - 0.5);
     if (movedLines.some((line) => !this.canMoveLine(line, line.top + shift, pageH, boxes))) {
@@ -654,7 +650,7 @@ export class WrapFlow {
     }
     const moved = lines.find((line) => line.paragraph === prev.paragraph && line.isFirst);
     let dropped = 0;
-    if (moved && atPageTop(moved.top, pageH)) {
+    if (moved && this.pages.atTop(moved.top)) {
       dropped = moved.beforeHeight;
       this.stripBefore(moved);
       if (dropped > 0) {
@@ -684,7 +680,7 @@ export class WrapFlow {
       return placed;
     }
     const prev = lines.filter((item) => item.paragraph === line.paragraph && !band.includes(item) && !item.sharesBand).at(-1);
-    if (!prev || Math.floor(prev.top / pageH) === Math.floor(line.top / pageH)) {
+    if (!prev || this.pages.index(prev.top) === this.pages.index(line.top)) {
       return placed;
     }
     const prevTop = prev.top;
@@ -739,17 +735,13 @@ export class WrapFlow {
     }
   }
 
-  private lookahead(tokens: LayoutToken[], index: number): number {
-    return gluedWidth(tokens, index);
-  }
-
   private fitLength(token: LayoutToken, room: number): number {
     let used = 0;
     let count = 0;
     let node: LinkedNode<Word> | null = token.start;
     for (let i = 0; i < token.length && node; i += 1) {
       const width = node.data.kernedWidth;
-      if (count > 0 && used + width > room) {
+      if (count > 0 && used + width - node.data.spacingAfter > room) {
         break;
       }
       used += width;
@@ -802,6 +794,10 @@ export class WrapFlow {
     }
     line.length += token.length;
     line.width += token.width;
+    this.rememberWidths(token, widths);
+  }
+
+  private rememberWidths(token: LayoutToken, widths: Map<Word, { width: number; spacing: number }>): void {
     let node: LinkedNode<Word> | null = token.start;
     for (let i = 0; i < token.length && node; i += 1, node = node.next) {
       const word = node.data;
@@ -810,14 +806,6 @@ export class WrapFlow {
       }
     }
   }
-}
-
-function atPageTop(y: number, pageH: number): boolean {
-  if (!Number.isFinite(pageH) || pageH <= 0) {
-    return false;
-  }
-  const rem = pageH - (y % pageH);
-  return rem >= pageH - 0.5;
 }
 
 function bandOwner(lines: Line[]): Line | undefined {

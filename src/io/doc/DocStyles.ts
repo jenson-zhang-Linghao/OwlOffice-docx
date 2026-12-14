@@ -44,10 +44,11 @@ export function paragraphProperties(properties: Sprm[]): ParagraphAttrs {
       case 0x2407: attrs.pageBreakBefore = String(operand.getUint8(0)); break;
       case 0x2431: attrs.widowControl = String(operand.getUint8(0)); break;
       case 0x2433: attrs.kinsoku = String(operand.getUint8(0)); break;
+      case 0x2434: attrs.wordWrap = String(operand.getUint8(0)); break;
       case 0x2435: attrs.overflowPunct = String(operand.getUint8(0)); break;
       case 0x2437: attrs.autoSpaceDE = String(operand.getUint8(0)); break;
       case 0x2438: attrs.autoSpaceDN = String(operand.getUint8(0)); break;
-      case 0x2447: attrs.snapToGrid = operand.getUint8(0) ? "0" : "1"; break;
+      case 0x2447: attrs.snapToGrid = operand.getUint8(0) ? "1" : "0"; break;
       case 0x260a: attrs.ilvl = String(operand.getUint8(0)); break;
       case 0x460b: {
         const list = operand.getInt16(0, true);
@@ -74,10 +75,11 @@ export function paragraphProperties(properties: Sprm[]): ParagraphAttrs {
       }
       case 0xa413: attrs.before = String(operand.getUint16(0, true)); break;
       case 0xa414: attrs.after = String(operand.getUint16(0, true)); break;
-      case 0x4455: attrs.rightChars = operand.getInt16(0, true) / 100; break;
-      case 0x4456: attrs.leftChars = operand.getInt16(0, true) / 100; break;
+      // DOC 和 DOCX 模型都以百分之一字符存储，排版时再换算为像素。
+      case 0x4455: attrs.rightChars = operand.getInt16(0, true); break;
+      case 0x4456: attrs.leftChars = operand.getInt16(0, true); break;
       case 0x4457: {
-        const value = operand.getInt16(0, true) / 100;
+        const value = operand.getInt16(0, true);
         attrs.firstLineChars = Math.max(0, value);
         attrs.hangingChars = Math.max(0, -value);
         break;
@@ -143,6 +145,17 @@ export class DocStyles {
         case 0x0837: style.strike = toggled(operand.getUint8(0), !!base.strike) ? "single" : undefined; break;
         case 0x083a: style.smallCaps = toggled(operand.getUint8(0), base.smallCaps); break;
         case 0x2a3e: style.underline = (["none", "single", "words", "double", "dotted", "", "thick", "dash", "dotDash", "dotDotDash", "", "wave"])[operand.getUint8(0)] || undefined; break;
+        case 0x8840: style.characterSpacingTwip = operand.getInt16(0, true); break;
+        case 0x484b: {
+          const threshold = operand.getInt16(0, true);
+          if (threshold >= 0 && threshold <= 3276) style.kerningHalfPoint = threshold;
+          break;
+        }
+        case 0x4852: {
+          const scale = operand.getUint16(0, true);
+          if (scale >= 1 && scale <= 600) style.characterScale = scale;
+          break;
+        }
         case 0x2a42: style.color = indexedColor(operand.getUint8(0)); break;
         case 0x6870: style.color = colorRef(operand); break;
         case 0x2a0c: style.highlight = indexedColor(operand.getUint8(0)); break;

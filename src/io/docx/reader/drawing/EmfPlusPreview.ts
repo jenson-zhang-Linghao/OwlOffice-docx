@@ -21,13 +21,17 @@ const EMF_PLUS_SIGNATURE = 0x2b464d45;
 const MAX_DRAWING_BYTES = 20 * 1024 * 1024;
 
 /** Plays the supported EMF+ drawing records into a self-contained SVG for the canvas image cache. */
-export function readEmfPlusPreview(bytes: Uint8Array): { recognized: boolean; svg?: string } {
+export function readEmfPlusPreview(bytes: Uint8Array): { recognized: boolean; dual: boolean; svg?: string } {
   const stream = new EmfRecord(bytes);
   let recognized = false;
+  let dual = false;
   const definitions: string[] = [];
   let svg: string | undefined;
   try {
-    const scene = readScene(stream, definitions, 0, () => { recognized = true; });
+    const scene = readScene(stream, definitions, 0, (isDual) => {
+      if (!recognized) dual = isDual;
+      recognized = true;
+    });
     if (scene) {
       const [, , width, height] = scene.viewport;
       const scale = Math.min(2, 1600 / Math.max(width, height));
@@ -37,10 +41,10 @@ export function readEmfPlusPreview(bytes: Uint8Array): { recognized: boolean; sv
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
   }
-  return { recognized, svg };
+  return { recognized, dual, svg };
 }
 
-function readScene(data: EmfRecord, definitions: string[], depth: number, onRecognized: () => void): Scene | undefined {
+function readScene(data: EmfRecord, definitions: string[], depth: number, onRecognized: (dual: boolean) => void): Scene | undefined {
   if (!data.has(0, HEADER_BYTES) || data.u32(0) !== 1 || data.u32(40) !== EMF_SIGNATURE) return undefined;
   const size = data.u32(48);
   if (size < HEADER_BYTES || size > data.size) return undefined;
@@ -59,7 +63,9 @@ function readScene(data: EmfRecord, definitions: string[], depth: number, onReco
     const length = data.u32(at + 4);
     if (length < 8 || length % 4 || length > size - at) return undefined;
     if (type === EMF_COMMENT && length >= 16 && data.u32(at + 12) === EMF_PLUS_SIGNATURE) {
-      onRecognized();
+      const dual = length >= 44 && data.u32(at + 8) >= 32 && data.u16(at + 16) === 0x4001 &&
+        (data.u16(at + 18) & 1) !== 0;
+      onRecognized(dual);
       if (size > MAX_DRAWING_BYTES || viewport[2] <= 0 || viewport[3] <= 0) return undefined;
       const commentSize = data.u32(at + 8);
       if (commentSize < 4 || commentSize > length - 12 || !painter.comment(data.subrecord(at + 16, commentSize - 4))) return undefined;

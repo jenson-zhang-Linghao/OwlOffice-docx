@@ -1,4 +1,3 @@
-import type { SectionBreak } from "../../../../model/document/PageLabel";
 import type { ParagraphBorder, ParagraphShading, TabStop } from "../../../../model/style/ParagraphAttrs";
 import { parseNumber, twipToPx } from "../../../../shared/units";
 import type { ParagraphAttrs } from "../../../../model/style/ParagraphAttrs";
@@ -216,7 +215,6 @@ function readDirect(pPr: Element | null): { props: ParagraphAttrs; hasInd: boole
   const sectPr = first(pPr, "w:sectPr");
   if (sectPr) {
     props.endsSection = true;
-    props.sectionBreak = sectionBreak(attr(first(sectPr, "w:type"), "w:val"));
   }
   return { props, hasInd: ind != null, styleId };
 }
@@ -382,11 +380,4 @@ function readShading(shd: Element | null): ParagraphShading | undefined {
     color: attr(shd, "w:color"),
     fill: attr(shd, "w:fill"),
   };
-}
-
-function sectionBreak(value: string | undefined): SectionBreak {
-  if (value === "continuous" || value === "evenPage" || value === "oddPage") {
-    return value;
-  }
-  return "nextPage";
 }

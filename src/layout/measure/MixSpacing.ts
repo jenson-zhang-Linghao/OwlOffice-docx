@@ -3,7 +3,9 @@ import type { Word } from "../../model/inline/Word";
 import { flagOff } from "../../model/style/ParagraphAttrs";
 import { Line } from "../../model/line/Line";
 import { isAsciiDigit, isEastAsiaWord, isLatinLetter } from "../classify/CharClass";
-import { fontSizeOf } from "./FontSpec";
+import type { ITextMeasurer } from "./ITextMeasurer";
+import { halfPointToPx } from "../../shared/units";
+import { characterScaleOf, fontSizeOf } from "./FontSpec";
 import { MIX_GAP_RATIO } from "../LayoutConstants";
 
 /**
@@ -11,13 +13,13 @@ import { MIX_GAP_RATIO } from "../LayoutConstants";
  * 空隙记在前一个字上，换行后由排版把行尾那一份去掉。
  */
 export class MixSpacing {
-  apply(document: Document): void {
-    this.applyWords(document.words.toArray());
+  apply(document: Document, measurer?: ITextMeasurer): void {
+    this.applyWords(document.words.toArray(), measurer);
   }
 
-  applyWords(words: Word[]): void {
+  applyWords(words: Word[], measurer?: ITextMeasurer): void {
     for (const word of words) {
-      if (word.spacingAfter > 0) {
+      if (word.spacingAfter !== 0) {
         word.kernedWidth = Math.max(0, word.kernedWidth - word.spacingAfter);
         word.spacingAfter = 0;
       }
@@ -29,14 +31,29 @@ export class MixSpacing {
         continue;
       }
       if (previous && previous.paragraph === word.paragraph) {
-        const gap = this.gapOf(previous, word);
-        if (gap > 0) {
+        const gap = this.gapOf(previous, word) || this.pairAdjustment(previous, word, measurer);
+        if (gap !== 0) {
           previous.kernedWidth += gap;
           previous.spacingAfter = gap;
         }
       }
       previous = word;
     }
+  }
+
+  private pairAdjustment(left: Word, right: Word, measurer?: ITextMeasurer): number {
+    if (!measurer?.kerning || !left.block?.style.kerningHalfPoint || !right.block?.style.kerningHalfPoint ||
+      left.block.enclosed || right.block.enclosed || left.block.asianLayout || right.block.asianLayout ||
+      !isLatinLetter(left.char, left.intChar) || !isLatinLetter(right.char, right.intChar)) return 0;
+    const a = left.getStyle()!;
+    const b = right.getStyle()!;
+    const size = fontSizeOf(a);
+    if (size !== fontSizeOf(b) || a.fontFamily !== b.fontFamily || !!a.bold !== !!b.bold ||
+      !!a.italic !== !!b.italic || !!a.smallCaps !== !!b.smallCaps || a.vertAlign !== b.vertAlign ||
+      characterScaleOf(a) !== characterScaleOf(b) ||
+      size < halfPointToPx(Math.max(a.kerningHalfPoint!, b.kerningHalfPoint!))) return 0;
+    const delta = measurer.kerning(left.char + right.char, a, left.intChar, left.useDocxFontFallback);
+    return Number.isFinite(delta) ? Math.max(-left.width, delta * characterScaleOf(a)) : 0;
   }
 
   private gapOf(left: Word, right: Word): number {
@@ -55,7 +72,7 @@ export class MixSpacing {
   }
 }
 
-/** 行尾那个字带的中西文空隙是给下一行准备的，排进本行之前拿掉。 */
+/** 行末没有相邻字符，移除混排间距或字偶距。 */
 export function trimLineEndGap(line: Line): void {
   let node = line.startNode;
   let last: Word | null = null;
@@ -66,7 +83,7 @@ export function trimLineEndGap(line: Line): void {
     last = node.data;
     node = node.next;
   }
-  if (!last || last.spacingAfter <= 0) {
+  if (!last || last.spacingAfter === 0) {
     return;
   }
   last.kernedWidth = Math.max(0, last.kernedWidth - last.spacingAfter);

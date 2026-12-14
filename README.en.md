@@ -120,7 +120,7 @@ picker.addEventListener("change", async () => {
 | `setTopBar(options)` | Updates visibility for the specified top bar controls. |
 | `destroy()` | Unmounts the editor and releases listeners and dialogs. |
 
-Starting in `0.2.0`, `topBar` controls `undo`, `redo`, `new`, `open`, `save`, `print`, `zoom`, and `locale` individually. Set a control to `false` to hide it or `true` to show it. Controls are visible by default. Hide **Open** to use the host page’s file picker. Keyboard shortcuts and editor methods remain available.
+Starting in `0.2.0`, `topBar` controls `undo`, `redo`, `new`, `open`, `save`, `print`, and `locale` individually. Set a control to `false` to hide it or `true` to show it. Controls are visible by default. Hide **Open** to use the host page’s file picker. Keyboard shortcuts and editor methods remain available. Zoom controls are on the status bar. The editor ignores the legacy `topBar.zoom` option.
 
 Provide `onSave(file)` to handle saves from the toolbar or keyboard shortcut. By default the browser downloads the file. Use `onChange` to receive document changes, including open and new, `onLocaleChange` for language changes, and `onImportWarnings` for legacy DOC import warnings. The editor reports toolbar open and save errors through `onError`.
 

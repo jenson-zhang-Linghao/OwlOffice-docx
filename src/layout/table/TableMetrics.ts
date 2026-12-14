@@ -14,7 +14,12 @@ export const DEFAULT_CELL_INSETS: TableInsets = {
 export function cellInsets(table: Table | undefined, cell: TableCell): TableInsets {
   const defaults = table?.cellMargin ?? DEFAULT_CELL_INSETS;
   const row = table?.rows[cell.rowIndex]?.cellMargin;
-  return row || cell.margin ? { ...defaults, ...row, ...cell.margin } : defaults;
+  const inset = row || cell.margin ? { ...defaults, ...row, ...cell.margin } : defaults;
+  const edges = table?.rowBorderWidths;
+  if (!edges) return inset;
+  const top = (edges[cell.rowIndex] ?? 0) / 2;
+  const bottom = (edges[cell.rowIndex + cell.rowSpan] ?? 0) / 2;
+  return top || bottom ? { ...inset, top: inset.top + top, bottom: inset.bottom + bottom } : inset;
 }
 
 export function cellContentHeight(lines: Line[]): number {

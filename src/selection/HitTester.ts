@@ -84,7 +84,7 @@ export class HitTester {
       const cell = this.hitTableLines(editor.lines, ctx, false, left, top, worldX, worldY);
       if (cell) return cell;
       const localY = worldY - page.origin.y;
-      const inMargin = story.slot === "header" ? localY < ctx.pageSetup.contentTop() : localY >= ctx.pageSetup.contentBottom();
+      const inMargin = story.slot === "header" ? localY < ctx.pageSetup.at(page.index).contentTop() : localY >= ctx.pageSetup.at(page.index).contentBottom();
       const x = worldX - left;
       const y = worldY - top;
       const text = this.hitLines(editor.lines.filter((line) => line.type !== "table"), x, y, story);
@@ -232,8 +232,8 @@ export class HitTester {
           editor.lines,
           story,
           false,
-          origin.x + ctx.pageSetup.contentLeft(),
-          origin.y + (at?.top ?? ctx.pageSetup.bandTop(slot)),
+          origin.x + ctx.pageSetup.at(i).contentLeft(),
+          origin.y + (at?.top ?? ctx.pageSetup.at(i).bandTop(slot)),
           0,
         );
       }
@@ -376,14 +376,14 @@ export class HitTester {
             continue;
           }
           const origin = ctx.origins[index];
-          const layoutTop = ctx.pageSetup.bandTop(editor.slot);
+          const layoutTop = ctx.pageSetup.at(index).bandTop(editor.slot);
           found.push({
             drawing: anchor.drawing, paragraph, story,
-            x: origin.x + ctx.pageSetup.contentLeft() + anchor.x,
+            x: origin.x + ctx.pageSetup.at(index).contentLeft() + anchor.x,
             y: origin.y + bandAnchorTop(anchor, at?.top ?? layoutTop) + anchor.y,
             width: Math.max(anchor.width, 1), height: Math.max(anchor.height, 1), behind: anchor.behind,
             anchorOffset: anchor.paragraphOffset(),
-            clip: { ...origin, width: ctx.pageSetup.width, height: ctx.pageSetup.height },
+            clip: { ...origin, width: ctx.pageSetup.at(index).width, height: ctx.pageSetup.at(index).height },
           });
         }
         continue;
@@ -393,8 +393,8 @@ export class HitTester {
       if (!origin) {
         continue;
       }
-      const x = origin.x + ctx.pageSetup.contentLeft() + anchor.x;
-      const y = origin.y + ctx.pageSetup.contentTop() + (anchor.y - pageIndex * pageH);
+      const x = origin.x + ctx.pageSetup.at(pageIndex).contentLeft() + anchor.x;
+      const y = origin.y + ctx.pageSetup.at(pageIndex).contentTop() + (anchor.y - ctx.pageSetup.storyStart(pageIndex));
       found.push({
         drawing: anchor.drawing,
         paragraph,
@@ -405,7 +405,7 @@ export class HitTester {
         height: Math.max(anchor.height, 1),
         behind: anchor.behind,
         anchorOffset: anchor.paragraphOffset(),
-        clip: { ...origin, width: ctx.pageSetup.width, height: ctx.pageSetup.height },
+        clip: { ...origin, width: ctx.pageSetup.at(pageIndex).width, height: ctx.pageSetup.at(pageIndex).height },
       });
     }
   }
@@ -415,10 +415,9 @@ export class HitTester {
     if (!page) {
       return null;
     }
-    const pageH = Math.max(1, ctx.pageSetup.contentHeight);
     return {
-      x: worldX - page.origin.x - ctx.pageSetup.contentLeft(),
-      y: page.index * pageH + (worldY - page.origin.y - ctx.pageSetup.contentTop()),
+      x: worldX - page.origin.x - ctx.pageSetup.at(page.index).contentLeft(),
+      y: ctx.pageSetup.storyStart(page.index) + (worldY - page.origin.y - ctx.pageSetup.at(page.index).contentTop()),
     };
   }
 
@@ -471,13 +470,13 @@ export class HitTester {
       const origin = ctx.origins[pageIndex];
       const localX = worldX - origin.x;
       const localY = worldY - origin.y;
-      if (localX < 0 || localX > ctx.pageSetup.width || localY < 0 || localY > ctx.pageSetup.height) {
+      if (localX < 0 || localX > ctx.pageSetup.at(pageIndex).width || localY < 0 || localY > ctx.pageSetup.at(pageIndex).height) {
         continue;
       }
       let slot: "header" | "footer" | null = null;
-      if (localY < ctx.pageSetup.contentTop()) {
+      if (localY < ctx.pageSetup.at(pageIndex).contentTop()) {
         slot = "header";
-      } else if (localY > ctx.pageSetup.contentBottom() && localY <= ctx.pageSetup.height) {
+      } else if (localY > ctx.pageSetup.at(pageIndex).contentBottom() && localY <= ctx.pageSetup.at(pageIndex).height) {
         slot = "footer";
       }
       if (!slot) {
@@ -576,8 +575,8 @@ export class HitTester {
       const pageIndex = Math.min(ctx.origins.length - 1, line.pageIndex ?? Math.max(0, Math.floor(line.top / pageH)));
       const origin = ctx.origins[pageIndex];
       return {
-        x: origin.x + ctx.pageSetup.contentLeft(),
-        y: origin.y + ctx.pageSetup.contentTop() + (line.top - pageIndex * pageH),
+        x: origin.x + ctx.pageSetup.at(pageIndex).contentLeft(),
+        y: origin.y + ctx.pageSetup.at(pageIndex).contentTop() + (line.top - ctx.pageSetup.storyStart(pageIndex)),
       };
     }
     const kind = storyKind(story);
@@ -597,8 +596,8 @@ export class HitTester {
       pageIndex = 0;
     }
     const origin = ctx.origins[pageIndex];
-    const left = origin.x + ctx.pageSetup.contentLeft();
-    const top = origin.y + (ctx.bandAt?.(slot, pageIndex).top ?? ctx.pageSetup.bandTop(slot));
+    const left = origin.x + ctx.pageSetup.at(pageIndex).contentLeft();
+    const top = origin.y + (ctx.bandAt?.(slot, pageIndex).top ?? ctx.pageSetup.at(pageIndex).bandTop(slot));
     return { x: left, y: top + line.top };
   }
 
@@ -877,8 +876,8 @@ export class HitTester {
       if (!origin) {
         return null;
       }
-      x = origin.x + ctx.pageSetup.contentLeft() + line.leftBlankWidth;
-      y = origin.y + ctx.pageSetup.contentTop() + (line.top - pageIndex * pageH);
+      x = origin.x + ctx.pageSetup.at(pageIndex).contentLeft() + line.leftBlankWidth;
+      y = origin.y + ctx.pageSetup.at(pageIndex).contentTop() + (line.top - ctx.pageSetup.storyStart(pageIndex));
     }
     return this.tables.boxesForSlice(
       table,
@@ -920,11 +919,11 @@ export class HitTester {
       if (line.type === "table" || line.type === "page") {
         continue;
       }
-      const pageIndex = Math.min(ctx.origins.length - 1, Math.floor(line.top / pageH));
+      const pageIndex = Math.min(ctx.origins.length - 1, line.pageIndex ?? Math.floor(line.top / pageH));
       const origin = ctx.origins[pageIndex];
-      const x = origin.x + ctx.pageSetup.contentLeft();
-      const y = origin.y + ctx.pageSetup.contentTop() + (line.top - pageIndex * pageH);
-      if (!this.contains(worldX, worldY, x, y, ctx.pageSetup.contentWidth, line.height)) {
+      const x = origin.x + ctx.pageSetup.at(pageIndex).contentLeft();
+      const y = origin.y + ctx.pageSetup.at(pageIndex).contentTop() + (line.top - ctx.pageSetup.storyStart(pageIndex));
+      if (!this.contains(worldX, worldY, x, y, ctx.pageSetup.at(pageIndex).contentWidth, line.height)) {
         continue;
       }
       hits.push({ line, localX: worldX - x });
@@ -938,15 +937,15 @@ export class HitTester {
     if (!page || !ctx.body) {
       return null;
     }
-    const pageH = ctx.pageSetup.contentHeight;
-    const storyY = page.index * pageH + (worldY - page.origin.y - ctx.pageSetup.contentTop());
-    const localX = worldX - page.origin.x - ctx.pageSetup.contentLeft();
+    const storyY = ctx.pageSetup.storyStart(page.index) + (worldY - page.origin.y - ctx.pageSetup.at(page.index).contentTop());
+    const localX = worldX - page.origin.x - ctx.pageSetup.at(page.index).contentLeft();
     let bestDist = Number.POSITIVE_INFINITY;
     const hits: { line: Line; localX: number }[] = [];
     for (const line of ctx.body.lines) {
       if (line.type === "table" || line.type === "page") {
         continue;
       }
+      if (line.pageIndex != null && line.pageIndex !== page.index) continue;
       const mid = line.top + line.height / 2;
       const d = Math.abs(mid - storyY);
       if (d < bestDist - 0.5) {
@@ -970,12 +969,12 @@ export class HitTester {
         continue;
       }
       const origin = ctx.origins[i];
-      const left = origin.x + ctx.pageSetup.contentLeft();
-      const top = origin.y + (at?.top ?? ctx.pageSetup.bandTop(slot));
+      const left = origin.x + ctx.pageSetup.at(i).contentLeft();
+      const top = origin.y + (at?.top ?? ctx.pageSetup.at(i).bandTop(slot));
       const story: StoryRef = { slot, kind: type, sectionIndex: at?.sectionIndex ?? 0 };
       const hits: { line: Line; localX: number }[] = [];
       for (const line of editor.lines) {
-        if (!this.contains(worldX, worldY, left, top + line.top, ctx.pageSetup.contentWidth, line.height)) {
+        if (!this.contains(worldX, worldY, left, top + line.top, ctx.pageSetup.at(i).contentWidth, line.height)) {
           continue;
         }
         hits.push({ line, localX: worldX - left });
@@ -1031,8 +1030,8 @@ export class HitTester {
     return {
       editor: at.editor,
       story: { slot: edit.slot, kind: at.type, sectionIndex: at.sectionIndex },
-      left: origin.x + ctx.pageSetup.contentLeft(),
-      top: origin.y + (at.top ?? ctx.pageSetup.bandTop(edit.slot)),
+      left: origin.x + ctx.pageSetup.at(edit.page).contentLeft(),
+      top: origin.y + (at.top ?? ctx.pageSetup.at(edit.page).bandTop(edit.slot)),
     };
   }
 
@@ -1169,7 +1168,7 @@ export class HitTester {
   ): { origin: PageOrigin; index: number } | null {
     for (let i = 0; i < ctx.origins.length; i += 1) {
       const origin = ctx.origins[i];
-      if (this.contains(worldX, worldY, origin.x, origin.y, ctx.pageSetup.width, ctx.pageSetup.height)) {
+      if (this.contains(worldX, worldY, origin.x, origin.y, ctx.pageSetup.at(i).width, ctx.pageSetup.at(i).height)) {
         return { origin, index: i };
       }
     }

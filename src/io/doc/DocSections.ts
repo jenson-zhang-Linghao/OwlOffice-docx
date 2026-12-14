@@ -7,7 +7,7 @@ import { BinaryWord, DOC_TABLE, Plc, readSprms, sliceBytes } from "./BinaryWord"
 import { binaryView } from "./CompoundFile";
 import { byteProperty, property } from "./DocStyles";
 
-const BREAKS: SectionBreak[] = ["continuous", "continuous", "nextPage", "evenPage", "oddPage"];
+const BREAKS: SectionBreak[] = ["continuous", "nextColumn", "nextPage", "evenPage", "oddPage"];
 const PAGE_FORMATS = ["decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter"];
 const HEADER_FOOTER_SLOTS: readonly ["header" | "footer", HeaderFooterType][] = [
   ["header", "even"], ["header", "default"], ["footer", "even"],

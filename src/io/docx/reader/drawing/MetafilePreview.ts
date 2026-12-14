@@ -1,6 +1,8 @@
 import { DEFAULT_FONT, gdiText, readGdiFont, type GdiFont } from "./MetafileText";
 import { EmfRecord, formatNumbers, IDENTITY, multiply, rectangle, transform, type Matrix, type Point, type Rect } from "./EmfPlusRecords";
 
+type BitmapPreview = (record: Uint8Array, width: number, height: number) => string | undefined;
+
 type Pen = { stroke: string; width: number; dash?: string };
 type Brush = { fill: string };
 type Tool = Pen | Brush | GdiFont;
@@ -19,6 +21,7 @@ interface Context {
   windowSize?: Point;
   viewportSize?: Point;
   clips: string[];
+  evenOdd: boolean;
 }
 
 function mapping(state: Context): Matrix {
@@ -47,17 +50,17 @@ function pen(style: number, width: number, color: number): Pen {
 }
 
 /** Classic GDI drawing records only. Reject unsupported painting instead of substituting a partial drawing. */
-export function metafilePreview(kind: "emf" | "wmf", bytes: Uint8Array): string | undefined {
+export function metafilePreview(kind: "emf" | "wmf", bytes: Uint8Array, bitmap?: BitmapPreview): string | undefined {
   if (bytes.length > 20 * 1024 * 1024) return;
   try {
-    return play(kind, new EmfRecord(bytes));
+    return play(kind, new EmfRecord(bytes), bitmap);
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return;
   }
 }
 
-function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
+function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): string | undefined {
   const emf = kind === "emf";
   let at = 0;
   let limit: number;
@@ -87,7 +90,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
   let state: Context = {
     line: { stroke: "black", width: 1 }, fill: "white", cursor: [0, 0],
     font: DEFAULT_FONT, ink: "black", background: "white", align: 0,
-    world: IDENTITY, window: [0, 0], viewport: [0, 0], clips: [],
+    world: IDENTITY, window: [0, 0], viewport: [0, 0], clips: [], evenOdd: true,
   };
   if (!emf && extent[0] && extent[1]) {
     state.window = origin;
@@ -113,6 +116,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
     if (outputLength > 20 * 1024 * 1024) throw new RangeError("Metafile preview is too large");
     body.push(xml);
   };
+  let mask: { id: string; box: string } | undefined;
   let path: string[] | undefined;
   let recording = false;
   let points = 0;
@@ -140,6 +144,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
     if (size < prefix || at + size > limit || (emf && size % 4)) return;
     const data = file.subrecord(at + prefix, size - prefix);
     at += size;
+    if (mask && type !== 81) return;
     if (type === (emf ? 14 : 0)) {
       const view: Rect = [...origin, ...extent];
       if (recording || !body.length || extent[0] <= 0 || extent[1] <= 0) return;
@@ -188,6 +193,18 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
       if (state.clips.length >= 32) return;
       const id = clip([x, y, Math.max(0, r - x), Math.max(0, b - y)], mapping(state));
       state.clips = [...state.clips, id];
+    } else if (emf && type === 19) {
+      state.evenOdd = data.u32(0) === 1;
+    } else if (emf && type === 67) { // SelectClipPath
+      const mode = data.u32(0);
+      if (recording || !path?.length || (mode !== 1 && mode !== 5) || defs.length >= 4096) return;
+      if (mode === 5) state.clips = [];
+      if (state.clips.length >= 32) return;
+      const id = "clip" + defs.length;
+      const rule = state.evenOdd ? "evenodd" : "nonzero";
+      defs.push(`<clipPath id="${id}"><path d="${path.join(" ")}" transform="${transform(mapping(state))}" clip-rule="${rule}"/></clipPath>`);
+      state.clips = [...state.clips, id];
+      path = undefined;
     } else if (emf && type === 75 && data.u32(0) === 0 && data.u32(4) === 5) {
       state.clips = [];
     } else if (type === (emf ? 24 : 0x0209)) {
@@ -200,6 +217,30 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
       const xml = gdiText(data, emf, type, state, clip);
       if (xml === undefined) return;
       if (xml) emit(xml);
+    } else if (emf && type === 95) { // ExtCreatePen with a solid brush
+      if (data.u32(28) !== 0 || data.u32(40) !== 0) return;
+      tools.set(data.u32(0), pen(data.u32(20), data.u32(24), data.u32(32)));
+    } else if (emf && type === 81) { // StretchDIBits
+      if (!bitmap || data.i32(24) || data.i32(28) || data.u32(56) || recording) return;
+      const box = rectangle([data.i32(16), data.i32(20), data.i32(64), data.i32(68)]);
+      if (data.i32(64) <= 0 || data.i32(68) <= 0) return;
+      const src = bitmap(file.slice(at - size, size), data.i32(32), data.i32(36));
+      if (!src) return;
+      const image = `<image ${box} preserveAspectRatio="none" href="${src}"/>`;
+      const op = data.u32(60);
+      if (op === 0xee0086 && !mask && defs.length < 4096) {
+        // SRCPAINT 的黑白掩码与紧邻的 SRCAND 彩图共同描述透明位图。
+        const id = "mask" + defs.length;
+        defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" ${box}>${image}</mask>`);
+        mask = { id, box };
+      } else if (op === 0x8800c6 && mask?.box === box) {
+        emit(`<g mask="url(#${mask.id})">${image}</g>`);
+        mask = undefined;
+      } else if (op === 0xcc0020 && !mask) {
+        emit(image);
+      } else return;
+    } else if (emf && type === 76 && data.u32(32) === 0xaa0029) {
+      continue; // DST keeps the existing pixels.
     } else if (emf ? [38, 39, 82].includes(type) : [0x02fa, 0x02fc, 0x02fb].includes(type)) {
       const key = emf ? data.u32(0) : next;
       const pos = emf ? 4 : 0;
@@ -285,7 +326,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord): string | undefined {
           add(`${closed ? "polygon" : "polyline"} points="${values.join(" ")}"`, closed);
         }
       }
-    } else if (!(emf ? [17, 18, 20, 21, 70, 115] : [0x0102, 0x0103, 0x0106, 0x0107]).includes(type)) {
+    } else if (!(emf ? [13, 17, 18, 20, 21, 28, 48, 58, 70, 98, 115] : [0x0102, 0x0103, 0x0106, 0x0107]).includes(type)) {
       return;
     }
   }

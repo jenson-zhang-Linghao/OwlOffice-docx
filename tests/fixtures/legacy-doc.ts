@@ -85,12 +85,18 @@ export function legacyDocFixture(): ArrayBuffer {
   const chpx = word + 1024;
   u32(chpx, 920);
   u32(chpx + 4, 953);
-  file.setUint8(chpx + 8, 250);
-  file.setUint8(chpx + 500, 6);
-  u16(chpx + 501, 0x0835);
-  file.setUint8(chpx + 503, 1);
-  u16(chpx + 504, 0x286f);
-  file.setUint8(chpx + 506, 1);
+  file.setUint8(chpx + 8, 244);
+  file.setUint8(chpx + 488, 18);
+  u16(chpx + 489, 0x0835);
+  file.setUint8(chpx + 491, 1);
+  u16(chpx + 492, 0x286f);
+  file.setUint8(chpx + 494, 1);
+  u16(chpx + 495, 0x8840);
+  u16(chpx + 497, -10);
+  u16(chpx + 499, 0x484b);
+  u16(chpx + 501, 24);
+  u16(chpx + 503, 0x4852);
+  u16(chpx + 505, 90);
   file.setUint8(chpx + 511, 1);
   return data;
 }

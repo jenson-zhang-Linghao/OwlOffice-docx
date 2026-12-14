@@ -1,14 +1,21 @@
+import type { PageSetup } from "../../render/page/PageSetup";
 import { currentLocale, t } from "../locale";
 /**
  * 把已经画好的纸页送去打印。
  * 零尺寸的 iframe 在 Chrome 里会排出空白页；图片没解码完就 print() 也是空白页。
  */
-export function printImages(images: string[], widthPx: number, heightPx: number): void {
+export function printImages(images: string[], setup: PageSetup): void {
   if (!images.length) {
     return;
   }
-  const width = (widthPx * 25.4) / 96;
-  const height = (heightPx * 25.4) / 96;
+  const { width: widthPx, height: heightPx } = setup;
+  const rules = new Map<string, string>();
+  const classes = images.map((_, index) => {
+    const { width, height } = setup.at(index);
+    const size = `${width * 25.4 / 96}mm ${height * 25.4 / 96}mm`;
+    if (!rules.has(size)) rules.set(size, `paper${rules.size}`);
+    return rules.get(size)!;
+  });
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
   iframe.style.position = "fixed";
@@ -27,15 +34,19 @@ export function printImages(images: string[], widthPx: number, heightPx: number)
     return;
   }
   const sheet = [
-    `@page { size: ${width}mm ${height}mm; margin: 0; }`,
+    `@page { size: ${rules.keys().next().value}; margin: 0; }`,
+    ...Array.from(rules, ([size, name]) => {
+      const [width, height] = size.split(" ");
+      return `@page ${name} { size: ${size}; margin: 0; } .${name} { page: ${name}; width: ${width}; height: ${height}; }`;
+    }),
     "html, body { margin: 0; padding: 0; background: #fff; }",
-    `img { display: block; width: ${width}mm; height: ${height}mm; page-break-after: always; break-after: page; }`,
+    `img { display: block; page-break-after: always; break-after: page; }`,
     "img:last-child { page-break-after: auto; break-after: auto; }",
   ].join("");
   doc.open();
   doc.write(
     `<!DOCTYPE html><html lang="${currentLocale()}"><head><meta charset="utf-8"><title>${t("打印")}</title><style>${sheet}</style></head><body>${images
-      .map((src) => `<img alt="" src="${src}">`)
+      .map((src, i) => `<img class="${classes[i]}" alt="" src="${src}">`)
       .join("")}</body></html>`,
   );
   doc.close();

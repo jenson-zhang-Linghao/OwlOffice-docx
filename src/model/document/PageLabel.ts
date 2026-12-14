@@ -23,7 +23,7 @@ export type FieldKind =
   | "FORMULA"
   | "CITATION"
   | "OTHER";
-export type SectionBreak = "nextPage" | "continuous" | "evenPage" | "oddPage";
+export type SectionBreak = "nextPage" | "nextColumn" | "continuous" | "evenPage" | "oddPage";
 
 export interface PageLabel {
   sectionIndex: number;
@@ -101,7 +101,8 @@ export function assignSections(document: Document): void {
     if (!paragraph.attrs.endsSection || index >= last) {
       return;
     }
-    paragraph.sectionBreak = paragraph.attrs.sectionBreak ?? document.sections[index]?.breakType ?? "nextPage";
+    // sectPr 的类型描述本节如何开始，节末应查下一节。
+    paragraph.sectionBreak = paragraph.attrs.sectionBreak ?? document.sections[index + 1]?.breakType ?? "nextPage";
     index += 1;
   });
 }

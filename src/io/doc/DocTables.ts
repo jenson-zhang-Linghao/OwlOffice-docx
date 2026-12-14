@@ -1,7 +1,7 @@
 import { Document } from "../../model/document/Document";
 import { Block } from "../../model/block/Block";
 import { Paragraph } from "../../model/block/Paragraph";
-import { Table, TableCell, TableColumn, TableRow, type TableBorder, type TableBorders } from "../../model/table/Table";
+import { Table, TableCell, TableColumn, TableRow, wordCellInsets, type TableBorder, type TableBorders } from "../../model/table/Table";
 import { twipToPx } from "../../shared/units";
 import type { Sprm } from "./BinaryWord";
 import { rangeIndex } from "./BinaryWord";
@@ -39,6 +39,7 @@ function readBorders(view: DataView, offset: number, count: number, modern: bool
 export function createCellStory(parent: Document): Document {
   const document = new Document();
   document.kind = "cell";
+  document.fitDocxCellPunctuation = true;
   document.styles = parent.styles;
   document.numbering = parent.numbering;
   return document;
@@ -116,6 +117,7 @@ export class DocTable {
     if (!this.rows.length) return;
     const table = new Table();
     table.layout = "fixed";
+    table.cellMargin = wordCellInsets();
     const firstProperties = this.rows[0].properties;
     const legacyAlignment = property(firstProperties, 0x5400);
     const alignment = property(firstProperties, 0x548a) ?? legacyAlignment;

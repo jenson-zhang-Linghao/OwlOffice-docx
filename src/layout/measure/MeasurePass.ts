@@ -98,12 +98,17 @@ export class MeasurePass {
       const punctuation = COMPRESSIBLE_PUNCTUATION.has(word.char);
       const kana = spacing === "compressPunctuationAndJapaneseKana" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word.char);
       const align = word.paragraph?.attrs.textAlign;
-      const fitInLine = docxCell && (align === "both" || align === "justify");
+      const fitInLine = align === "both" || align === "justify";
       if (punctuation && fitInLine) {
-        if (scale === 1 && DOCX_CLOSING_PUNCTUATION.has(word.char)) {
+        if (!docxCell && scale === 1 && isOpenPunChar(word.char)) {
+          const left = measurer.inkBounds?.(word.char, style, word.intChar, docxCell)?.left;
+          if (left !== undefined) {
+            word.punctuationFitRoom = Math.max(0, Math.min(glyph / 2, left - glyph / 16));
+          }
+        } else if (scale === 1 && DOCX_CLOSING_PUNCTUATION.has(word.char)) {
           const right = measurer.inkBounds?.(word.char, style, word.intChar, docxCell)?.right;
           if (right !== undefined) {
-            word.punctuationFitRoom = Math.max(0, word.width - Math.max(glyph * .75, right + glyph / 16));
+            word.punctuationFitRoom = Math.max(0, word.width - Math.max(glyph * (docxCell ? .75 : .5), right + glyph / 16));
           }
         }
       } else if (punctuation || kana) {

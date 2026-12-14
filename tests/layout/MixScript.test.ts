@@ -9,6 +9,7 @@ import { WordStreamBuilder } from "../../src/model/flatten/WordStreamBuilder";
 import { FallbackMeasurer } from "../../src/layout/measure/FallbackMeasurer";
 import { MeasurePass } from "../../src/layout/measure/MeasurePass";
 import { StoryLayout } from "../../src/layout/StoryLayout";
+import { WrapFlow } from "../../src/layout/anchor/WrapFlow";
 import { LinePositioner } from "../../src/layout/line/LinePositioner";
 import { TokenBuilder } from "../../src/layout/token/TokenBuilder";
 import type { Line as LineModel } from "../../src/model/line/Line";
@@ -58,6 +59,45 @@ function glyph(char: string, width: number): Word {
   word.height = 14;
   return word;
 }
+
+describe("字偶距", () => {
+  const measurer = {
+    measure: () => 10,
+    kerning: (pair: string) => pair === "AV" ? -2 : 0,
+  };
+
+  it("只对达到阈值的字对调整宽度，重排和绕排不重复调整", () => {
+    const document = doc("AVAV");
+    const p = document.paragraphs.head!.data;
+    const style = p.blocks[0].style;
+    style.fontSizePx = 16;
+    style.kerningHalfPoint = 24;
+    const engine = new StoryLayout();
+    const constraints = { contentWidth: 36, contentHeight: 400, measurer };
+    const lines = engine.layout(document, constraints);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].getWord(1)?.left).toBe(8);
+    const wrapped = new WrapFlow().reflow(document, [], [], constraints);
+    expect(wrapped.lines[0].totalCharWidth).toBe(36);
+
+    style.kerningHalfPoint = 25;
+    const updated = engine.reflow(document, constraints, [p], lines, document.words.head!);
+    expect(updated.map(lineText)).toEqual(["AVA", "V"]);
+    expect(updated[0].getWord(1)?.left).toBe(10);
+    style.kerningHalfPoint = 0;
+    expect(engine.layout(document, constraints)[0].totalCharWidth).toBe(30);
+  });
+
+  it("水平缩放同步缩放字偶距，跨行字对还原字宽", () => {
+    const document = doc("AVAV");
+    Object.assign(document.paragraphs.head!.data.blocks[0].style, { characterScale: 150, kerningHalfPoint: 20 });
+    const lines = new StoryLayout().layout(document, { contentWidth: 42, contentHeight: 400, measurer });
+    expect(lines.map(lineText)).toEqual(["AVA", "V"]);
+    expect(lines[0].getWord(0)?.kernedWidth).toBe(12);
+    expect(lines[0].getWord(2)?.kernedWidth).toBe(15);
+    expect(lines[0].totalCharWidth).toBe(42);
+  });
+});
 
 describe("中西文间距", () => {
   it("括号紧贴西文，编辑重排时延续文档的压缩设置", () => {
@@ -161,9 +201,9 @@ describe("中西文断行", () => {
 });
 
 describe("两端对齐的中西文", () => {
-  it("DOCX 单元格只收紧当前行需要的标点留白", () => {
+  it.each([false, true])("两端对齐时只收紧当前行需要的标点留白，单元格 %s", (cell) => {
     const document = doc("好好好好。接着是一段文字");
-    document.fitDocxCellPunctuation = true;
+    document.fitDocxCellPunctuation = cell;
     document.characterSpacingControl = "compressPunctuation";
     const paragraph = document.paragraphs.head!.data;
     paragraph.attrs.textAlign = "both";
@@ -180,10 +220,71 @@ describe("两端对齐的中西文", () => {
     expect(lines[0].getWord(4)).toMatchObject({ char: "。", width: 14, kernedWidth: 13, inkOffsetX: 0 });
     expect(lines[0].totalCharWidth).toBe(69);
 
+    const wrapped = new WrapFlow().reflow(document, [], [], constraints);
+    expect(wrapped.lines[0].getWord(4)?.kernedWidth).toBe(13);
     const roomy = engine.layout(document, { ...constraints, contentWidth: 71 });
     const period = roomy[0].getWord(4)!;
     expect(period.kernedWidth).toBeGreaterThanOrEqual(14);
     expect(period.width).toBe(14);
+  });
+
+  it("书名号两侧按可用留白收紧，宽行重排后清除偏移", () => {
+    const document = doc("甲《乙》丙丁");
+    document.characterSpacingControl = "compressPunctuation";
+    document.paragraphs.head!.data.attrs.textAlign = "both";
+    const engine = new StoryLayout();
+    const constraints = {
+      contentWidth: 64,
+      contentHeight: 800,
+      measurer: {
+        measure: () => 14,
+        inkBounds: (text: string) => text === "《" ? { left: 6, right: 12 } : { left: 2, right: 8 },
+      },
+    };
+    const tight = engine.layout(document, constraints);
+    expect(lineText(tight[0])).toBe("甲《乙》丙");
+    expect(tight[0].getWord(1)).toMatchObject({ width: 14, kernedWidth: 11, inkOffsetX: -3 });
+    expect(tight[0].getWord(3)).toMatchObject({ width: 14, kernedWidth: 11, inkOffsetX: 0 });
+    const wide = engine.layout(document, { ...constraints, contentWidth: 100 });
+    expect(wide[0].getWord(1)).toMatchObject({ kernedWidth: 14, inkOffsetX: 0 });
+  });
+
+  it("行末数字不预留给下一行汉字的混排间距，绕排与正文一致", () => {
+    const document = doc("甲乙1234丙");
+    document.characterSpacingControl = "compressPunctuation";
+    document.paragraphs.head!.data.attrs.textAlign = "both";
+    const constraints = { contentWidth: 60, contentHeight: 400, measurer: new FallbackMeasurer() };
+    const lines = new StoryLayout().layout(document, constraints);
+    expect(lines.map(lineText)).toEqual(["甲乙1234", "丙"]);
+    expect(lines[0].getLastNode()?.data.spacingAfter).toBe(0);
+    const wrapped = new WrapFlow().reflow(document, [], [], constraints);
+    expect(wrapped.lines.map(lineText)).toEqual(["甲乙1234", "丙"]);
+  });
+
+  it("普通逗号最多借半个字位，连续标点可用相邻留白，行首书名号保持原宽", () => {
+    const first = (text: string, contentWidth: number) => {
+      const document = doc(text);
+      document.characterSpacingControl = "compressPunctuation";
+      document.paragraphs.head!.data.attrs.textAlign = "both";
+      return new StoryLayout().layout(document, {
+        contentWidth, contentHeight: 800,
+        measurer: { measure: () => 14, inkBounds: (char) => char === "《" ? { left: 8, right: 13 } : { left: 0, right: 5 } },
+      })[0];
+    };
+    expect(lineText(first("甲，乙丙丁戊", 64))).toBe("甲，乙丙丁");
+    expect(lineText(first("甲，乙，丙丁戊", 74))).toBe("甲，乙，丙");
+    expect(lineText(first("甲》，乙丙丁戊", 74))).toBe("甲》，乙丙丁");
+    expect(first("《甲乙丙丁戊", 64).getWord(0)?.kernedWidth).toBe(14);
+  });
+
+  it("正文允许行末悬挂一个标点，关闭后遵守行首禁则", () => {
+    const document = doc("正文这里词，后面有文字");
+    document.characterSpacingControl = "compressPunctuation";
+    const attrs = document.paragraphs.head!.data.attrs;
+    attrs.textAlign = "both";
+    expect(lineText(layout(document, 70)[0])).toBe("正文这里词，");
+    attrs.overflowPunct = "0";
+    expect(lineText(layout(document, 70)[0])).toBe("正文这里");
   });
 
   it("DOCX 单元格换行时让逗号与前一个字留在同一行", () => {

@@ -38,10 +38,10 @@ export function paragraphPropertiesXml(attrs: ParagraphAttrs, omitStyleId = fals
   if (attrs.contextualSpacing && attrs.contextualSpacing !== "0") {
     parts.push(`<w:contextualSpacing w:val="${escapeXml(attrs.contextualSpacing)}"/>`);
   }
-  if (attrs.snapToGrid && attrs.snapToGrid !== "1") {
+  if (attrs.snapToGrid) {
     parts.push(`<w:snapToGrid w:val="${escapeXml(attrs.snapToGrid)}"/>`);
   }
-  if (attrs.widowControl && attrs.widowControl !== "1") {
+  if (attrs.widowControl) {
     parts.push(`<w:widowControl w:val="${escapeXml(attrs.widowControl)}"/>`);
   }
   pushFlag(parts, "w:keepNext", attrs.keepNext, true);
@@ -162,7 +162,7 @@ function shadingXml(shading: ParagraphShading | undefined): string {
 }
 
 function align(value: string | undefined): string | undefined {
-  if (!value || value === "left" || value === "start") {
+  if (!value) {
     return undefined;
   }
   if (value === "end") {

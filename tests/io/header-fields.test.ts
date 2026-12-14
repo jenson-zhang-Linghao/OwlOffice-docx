@@ -79,7 +79,8 @@ describe("页眉页脚域与分节写回", () => {
     expect(back.sections[1].headers.get("default")?.paragraphText()[0]).toBe("乙");
     const head = back.paragraphs.toArray()[0];
     expect(head.sectionIndex).toBe(0);
-    expect(head.sectionBreak).toBe("oddPage");
+    // 第一节自身的起始类型不应控制第二节。
+    expect(head.sectionBreak).toBe("nextPage");
     expect(head.attrs.tabs?.[0]).toMatchObject({ val: "center", posPx: 200 });
     expect(head.attrs.borderBottom).toMatchObject({ val: "single", sz: "12", color: "1F4E79" });
     expect(head.blocks.map((block) => block.field)).toEqual(["PAGE", "NUMPAGES"]);

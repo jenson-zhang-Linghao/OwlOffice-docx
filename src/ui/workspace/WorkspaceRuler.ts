@@ -20,6 +20,7 @@ export interface RulerFrame {
   zoom: number;
   pageX: number;
   pageTops: number[];
+  pageSetups?: PageSetup[];
   setup: PageSetup;
   paragraph?: Paragraph;
   positions?: Record<IndentMarker, number>;
@@ -111,7 +112,8 @@ export class WorkspaceRuler {
     this.paintMarkers();
   }
 
-  private paintScales({ width, height, zoom, setup, pageX, pageTops }: RulerFrame): void {
+  private paintScales(frame: RulerFrame): void {
+    const { width, height, zoom, setup, pageX, pageTops } = frame;
     const horizontal = [width, zoom, pageX, setup.width, setup.contentLeft(), setup.contentRight()].join("|");
     if (horizontal !== this.horizontalKey) {
       this.horizontalKey = horizontal;
@@ -121,13 +123,15 @@ export class WorkspaceRuler {
       paintScale(draw, pageX, pageX + setup.width * zoom, pageX + setup.contentLeft() * zoom,
         pageX + setup.contentRight() * zoom, zoom, false);
     }
-    const vertical = [height, zoom, setup.height, setup.contentTop(), setup.contentBottom(), ...pageTops].join("|");
+    const sizes = frame.pageSetups?.map(p => [p.height, p.contentTop(), p.contentBottom()]) ?? [];
+    const vertical = [height, zoom, setup.height, setup.contentTop(), setup.contentBottom(), ...pageTops, ...sizes].join("|");
     if (vertical !== this.verticalKey) {
       this.verticalKey = vertical;
       const draw = this.verticalDraw;
       if (draw.cssHeight !== height) draw.resize(VERTICAL, height);
       draw.clear();
-      for (const top of pageTops) {
+      for (const [index, top] of pageTops.entries()) {
+        const setup = frame.pageSetups?.[index] ?? frame.setup;
         paintScale(draw, top, top + setup.height * zoom, top + setup.contentTop() * zoom,
           top + setup.contentBottom() * zoom, zoom, true);
       }

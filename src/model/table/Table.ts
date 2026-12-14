@@ -1,3 +1,4 @@
+import { twipToPx } from "../../shared/units";
 import type { Document } from "../document/Document";
 
 export type TableBorderSide =
@@ -54,6 +55,11 @@ export interface TableAnchor {
   allowOverlap?: boolean;
 }
 
+/** Word 文件没有另设单元格边距时的默认值。新建表格可独立设置边距。 */
+export function wordCellInsets(): TableInsets {
+  return { top: 0, right: twipToPx(108), bottom: 0, left: twipToPx(108) };
+}
+
 export class TableCell {
   colIndex = 0;
   rowIndex = 0;
@@ -96,6 +102,8 @@ export class Table {
   rows: TableRow[] = [];
   columnWidths: number[] = [];
   rowHeights: number[] = [];
+  /** 排版后每条水平边界的显式线宽，相邻两行共享。 */
+  rowBorderWidths?: number[];
   styleId?: string;
   borders?: TableBorders;
   anchorType?: "relative";

@@ -1,5 +1,5 @@
 import { Paragraph } from "../../../../model/block/Paragraph";
-import { Table } from "../../../../model/table/Table";
+import { Table, wordCellInsets } from "../../../../model/table/Table";
 import { twipToPx } from "../../../../shared/units";
 import { attr, children, first } from "../../ooxml/XmlQuery";
 import type { ParseContext } from "../ParseContext";
@@ -33,7 +33,7 @@ export class TableParser {
     table.align = attr(first(tblPr, "w:jc"), "w:val") || undefined;
     table.indent = readLength(first(tblPr, "w:tblInd"));
     table.cellMargin = readInsets(first(tblPr, "w:tblCellMar")) ?? styleDef?.tableCellMargin
-      ?? { top: 0, right: twipToPx(108), bottom: 0, left: twipToPx(108) };
+      ?? wordCellInsets();
     const tblpPr = first(tblPr, "w:tblpPr");
     if (tblpPr?.attributes.length) {
       table.anchorType = "relative";

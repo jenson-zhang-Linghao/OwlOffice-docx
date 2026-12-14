@@ -87,6 +87,59 @@ describe("表格宽度和对齐", () => {
 });
 
 describe("表格行高", () => {
+  it("自动与最小行高计入共享边框，固定行高不增加", () => {
+    const table = grid([100]);
+    const border = { type: "single", size: "12" };
+    table.borders = { top: border, insideH: border, bottom: border };
+    table.cellMargin = { left: 0, right: 0, top: 0, bottom: 0 };
+    table.rows.push(grid([100]).rows[0], grid([100]).rows[0]);
+    table.rows.forEach((row, i) => {
+      row.cells[0].rowIndex = i;
+      row.cells[0].document.paragraphs.head!.data.attrs = { lineRule: "exact", line: "240" };
+    });
+    Object.assign(table.rows[1], { heightRule: "atLeast", height: 20 });
+    Object.assign(table.rows[2], { heightRule: "exact", height: 20 });
+    layoutRows(table);
+    expect(table.rowHeights).toEqual([18, 22, 20]);
+    expect(cellInsets(table, table.rows[1].cells[0]).top).toBe(1);
+  });
+
+  it("纵向合并先扣除后续行的实际高度，固定行保持不变", () => {
+    const table = grid([80, 80]);
+    table.cellMargin = { left: 0, right: 0, top: 0, bottom: 0 };
+    const merged = table.rows[0].cells[0];
+    merged.rowSpan = 2;
+    merged.document.paragraphs.head!.data.attrs = { lineRule: "exact", line: "900" };
+    table.rows[0].cells[1].document.paragraphs.head!.data.attrs = { lineRule: "exact", line: "240" };
+    const last = grid([80]).rows[0];
+    Object.assign(last.cells[0], { rowIndex: 1, colIndex: 1 });
+    Object.assign(last, { heightRule: "exact", height: 40 });
+    table.rows.push(last);
+    layoutRows(table);
+    expect(table.rowHeights).toEqual([20, 40]);
+    last.heightRule = "atLeast";
+    layoutRows(table);
+    expect(table.rowHeights).toEqual([16, 44]);
+  });
+
+  it("只有纵向合并格时不额外增加空行高度", () => {
+    const table = grid([80]);
+    table.cellMargin = { left: 0, right: 0, top: 0, bottom: 0 };
+    const cell = table.rows[0].cells[0];
+    cell.rowSpan = 2;
+    cell.document.paragraphs.head!.data.attrs = { lineRule: "exact", line: "900" };
+    table.rows.push(new TableRow());
+    layoutRows(table);
+    expect(table.rowHeights).toEqual([30, 30]);
+  });
+
+  function layoutRows(table: Table): void {
+    const settings = { contentWidth: 200, contentHeight: 400, measurer: new FallbackMeasurer() };
+    const layout = new StoryLayout();
+    new TableLayouter((doc, width) => layout.layout(doc, { ...settings, contentWidth: width, paginate: false }))
+      .layout(table, settings);
+  }
+
   it("固定行高不被内容撑开，最小值会抬高空行", () => {
     const exact = grid([100]);
     exact.rows[0].heightRule = "exact";

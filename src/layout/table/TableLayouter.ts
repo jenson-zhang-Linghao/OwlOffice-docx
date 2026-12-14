@@ -2,6 +2,7 @@ import type { Document } from "../../model/document/Document";
 import { Line } from "../../model/line/Line";
 import type { Table, TableCell } from "../../model/table/Table";
 import { WordStreamBuilder } from "../../model/flatten/WordStreamBuilder";
+import { TableBorderResolve } from "../../render/table/TableBorderResolve";
 import { MIN_ROW_HEIGHT } from "../LayoutConstants";
 import type { LayoutConstraints } from "../LayoutConstraints";
 import { cellDocumentHeight, cellInsets, resolveColumnWidths } from "./TableMetrics";
@@ -16,7 +17,14 @@ export class TableLayouter {
     const widths = resolveColumnWidths(table, constraints.contentWidth, sideMargin);
     table.columnWidths = widths;
     const words = new WordStreamBuilder();
-    const rowHeights = table.rows.map((row) => (row.heightRule === "exact" && row.height > 0 ? row.height : MIN_ROW_HEIGHT));
+    const edges = this.rowEdges(table);
+    table.rowBorderWidths = edges;
+    const rowHeights = table.rows.map((row, index) => {
+      if (row.heightRule === "exact" && row.height > 0) return row.height;
+      const minimum = row.heightRule === "atLeast" ? row.height : 0;
+      return minimum + (edges[index] + edges[index + 1]) / 2;
+    });
+    const merged: { cell: TableCell; required: number }[] = [];
     const vertical: TableCell[] = [];
 
     for (const row of table.rows) {
@@ -32,22 +40,31 @@ export class TableLayouter {
         }
         this.layoutCell(cell.document, Math.max(20, width - margin.left - margin.right));
         const content = cellDocumentHeight(cell.document);
-        const spanned = Math.max(1, cell.rowSpan);
-        const start = table.rows[cell.rowIndex];
-        if (start?.heightRule === "exact") {
-          continue;
-        }
-        const extra = Math.max(0, content + margin.top + margin.bottom - this.sumRange(rowHeights, cell.rowIndex, spanned));
-        if (extra > 0) {
-          rowHeights[cell.rowIndex] += extra;
+        const required = content + margin.top + margin.bottom;
+        if (cell.rowSpan > 1) {
+          merged.push({ cell, required });
+        } else if (row.heightRule !== "exact" || !row.height) {
+          rowHeights[cell.rowIndex] = Math.max(rowHeights[cell.rowIndex], required);
         }
       }
     }
-    table.rows.forEach((row, index) => {
-      if (row.heightRule === "atLeast" && row.height > rowHeights[index]) {
-        rowHeights[index] = row.height;
+    // 先确定普通单元格与最小行高，再将合并格的缺口补到最后一个可增长的行。
+    for (const { cell, required } of merged) {
+      const extra = required - this.sumRange(rowHeights, cell.rowIndex, cell.rowSpan);
+      if (extra <= 0) continue;
+      const end = Math.min(rowHeights.length, cell.rowIndex + cell.rowSpan);
+      const empty: number[] = [];
+      for (let j = cell.rowIndex; j < end; j++) {
+        if (rowHeights[j] === 0 && table.rows[j].heightRule !== "exact") empty.push(j);
       }
-    });
+      if (empty.length) {
+        for (const index of empty) rowHeights[index] = extra / empty.length;
+        continue;
+      }
+      let i = end - 1;
+      while (i >= cell.rowIndex && table.rows[i].heightRule === "exact") i--;
+      if (i >= cell.rowIndex) rowHeights[i] += extra;
+    }
     for (const cell of vertical) {
       const row = table.rows[cell.rowIndex];
       if (row.heightRule === "exact") continue;
@@ -64,7 +81,23 @@ export class TableLayouter {
       const height = this.sumRange(rowHeights, cell.rowIndex, cell.rowSpan);
       this.layoutCell(cell.document, Math.max(20, height - margin.top - margin.bottom));
     }
-    table.rowHeights = rowHeights;
+    // 完全没有可测内容和高度约束的空行仍需可编辑。
+    table.rowHeights = rowHeights.map(height => height > 0 ? height : MIN_ROW_HEIGHT);
+  }
+
+  private rowEdges(table: Table): number[] {
+    const borders = new TableBorderResolve();
+    const edges = new Array<number>(table.rows.length + 1).fill(0);
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        for (const side of ["top", "bottom"] as const) {
+          const at = cell.rowIndex + (side === "top" ? 0 : cell.rowSpan);
+          const border = cell.borders?.[side] ?? borders.tableEdge(table, cell, side);
+          if (at < edges.length) edges[at] = Math.max(edges[at], borders.widthPx(border));
+        }
+      }
+    }
+    return edges;
   }
 
   private cellWidth(cell: TableCell, widths: number[]): number {

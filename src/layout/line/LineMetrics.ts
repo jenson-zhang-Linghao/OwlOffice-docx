@@ -14,6 +14,8 @@ import { paragraphGridPitch } from "../LayoutConstraints";
 const DENG_XIAN_LINE_HEIGHT_RATIO = (1659 + 475) / 2048 * EAST_ASIAN_LEADING;
 const BAOLI_LINE_HEIGHT_RATIO = (1060 + 340) / 1000 * EAST_ASIAN_LEADING;
 const FONT_LINE_HEIGHT_RATIOS = new Map([
+  ["黑体", EAST_ASIAN_LEADING],
+  ["simhei", EAST_ASIAN_LEADING],
   ["simsun", EAST_ASIAN_LEADING],
   ["nsimsun", EAST_ASIAN_LEADING],
   ["宋体", EAST_ASIAN_LEADING],
@@ -102,24 +104,36 @@ export class LineMetrics {
     return auto;
   }
 
+  // 行内对象的尺寸已是实际绘制高度，不能再乘以字体的升降部系数。
+  private inlineHeight(paragraph: Paragraph | null, height: number): number {
+    const rule = paragraph?.attrs.lineRule;
+    const pitch = (!rule || rule === "auto") && this.snapsToGrid(paragraph) ? this.pitch(paragraph) : 0;
+    return pitch ? Math.ceil(height / pitch - 1e-9) * pitch : height;
+  }
+
   estimateWordHeight(word: Word, before: number): number {
     const size = wordSize(word);
-    return Math.max(this.lineHeight(word.paragraph, size, naturalWordHeight(word, size)) + before, size);
+    const image = word.kind === "drawing" ? this.inlineHeight(word.paragraph, word.drawing?.height ?? 0) : 0;
+    const content = this.lineHeight(word.paragraph, size, naturalWordHeight(word, size));
+    return word.paragraph?.attrs.lineRule === "exact" ? content + before : Math.max(content, image, size) + before;
   }
 
   applyHeights(line: Line, before?: number): void {
     let maxSize = 0;
     let naturalHeight = 0;
+    let drawingHeight = 0;
     let node = line.startNode;
     for (let i = 0; i < line.length && node; i += 1, node = node.next) {
       const word = node.data;
       const size = wordSize(word);
+      if (word.kind === "drawing") drawingHeight = Math.max(drawingHeight, word.drawing?.height ?? 0);
       maxSize = Math.max(maxSize, size);
       naturalHeight = Math.max(naturalHeight, naturalWordHeight(word, size));
     }
-    const glyphHeight = maxSize || DEFAULT_FONT_SIZE;
-    const content = this.lineHeight(line.paragraph, glyphHeight, naturalHeight || undefined);
-    const box = line.paragraph?.attrs.lineRule === "exact" ? content : Math.max(content, glyphHeight);
+    const textHeight = maxSize || DEFAULT_FONT_SIZE;
+    const glyphHeight = Math.max(textHeight, drawingHeight);
+    const content = this.lineHeight(line.paragraph, textHeight, naturalHeight || undefined);
+    const box = line.paragraph?.attrs.lineRule === "exact" ? content : Math.max(content, glyphHeight, this.inlineHeight(line.paragraph, drawingHeight));
     line.maxCharHeight = glyphHeight;
     line.contentOffsetY = this.contentOffset(box, glyphHeight, line.paragraph?.attrs.textAlignment);
     line.boxHeight = box;
@@ -231,7 +245,7 @@ export class LineMetrics {
 
 function wordSize(word: Word): number {
   return word.kind === "drawing" && word.drawing
-    ? word.drawing.height
+    ? fontSizeOf(word.block?.style)
     : Math.max(fontSizeOf(word.block?.style), word.height);
 }
 

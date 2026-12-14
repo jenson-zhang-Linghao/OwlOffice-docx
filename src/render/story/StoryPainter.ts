@@ -74,7 +74,7 @@ export class StoryPainter {
     }
     const pageOf = new Map<string, number>();
     for (const line of lines) {
-      const page = Math.floor(line.top / box.pageH);
+      const page = line.pageIndex ?? Math.floor(line.top / box.pageH);
       let node = line.startNode;
       for (let i = 0; i < line.length && node; i += 1) {
         const id = node.data.block?.footnoteId;

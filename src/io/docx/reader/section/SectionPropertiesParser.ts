@@ -3,11 +3,13 @@ import type { SectionBreak } from "../../../../model/document/PageLabel";
 import { parseNumber, twipToPx } from "../../../../shared/units";
 import type { Section } from "../../../../model/document/Section";
 import { readTwips } from "../../ooxml/OoxmlUnits";
-import { attr, first } from "../../ooxml/XmlQuery";
+import { attr, children, first } from "../../ooxml/XmlQuery";
 
 export class SectionPropertiesParser {
   apply(sectPr: Element, section: Section): void {
     const size = first(sectPr, "w:pgSz");
+    const orientation = attr(size, "w:orient");
+    if (orientation === "landscape" || orientation === "portrait") section.orientation = orientation;
     const width = readTwips(attr(size, "w:w"));
     const height = readTwips(attr(size, "w:h"));
     if (width != null) {
@@ -64,6 +66,25 @@ export class SectionPropertiesParser {
 
     const grid = first(sectPr, "w:docGrid");
     section.docGridType = attr(grid, "w:type");
+    section.gridCharSpace = parseNumber(attr(grid, "w:charSpace"));
+    const cols = first(sectPr, "w:cols");
+    if (cols) {
+      const px = (node: Element, key: string) => {
+        const value = readTwips(attr(node, key));
+        return value == null ? undefined : twipToPx(value);
+      };
+      const flag = (key: string) => {
+        const value = attr(cols, key);
+        return value == null ? undefined : flagOn(value);
+      };
+      section.columns = {
+        count: parseNumber(attr(cols, "w:num")),
+        equalWidth: flag("w:equalWidth"),
+        separator: flag("w:sep"),
+        spacingPx: px(cols, "w:space"),
+        items: children(cols, "w:col").map(col => ({ widthPx: px(col, "w:w"), spacingPx: px(col, "w:space") })),
+      };
+    }
     const pitch = readTwips(attr(grid, "w:linePitch"));
     if (pitch != null && pitch > 0) {
       section.linePitchPx = twipToPx(pitch);
@@ -72,7 +93,7 @@ export class SectionPropertiesParser {
 }
 
 function sectionBreak(value: string | undefined): SectionBreak {
-  if (value === "continuous" || value === "evenPage" || value === "oddPage") {
+  if (value === "nextColumn" || value === "continuous" || value === "evenPage" || value === "oddPage") {
     return value;
   }
   return "nextPage";

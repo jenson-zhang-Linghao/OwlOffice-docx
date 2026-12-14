@@ -1,3 +1,4 @@
+import { PageFlow } from "./PageFlow";
 import type { Table } from "../../model/table/Table";
 import { cellContentOrigin, cellDocumentHeight, cellInsets, cellLineBand, headerRowCount } from "../table/TableMetrics";
 
@@ -15,12 +16,11 @@ const EPS = 0.01;
 const CUT_BORDER_SPACE = 1;
 
 /** 优先整行分页。必须切开一行时，退到可见文字之间的最近断点。 */
-export function paginateTableRows(table: Table, startY: number, pageHeight: number, firstPage?: number): { slices: TablePageSlice[]; y: number } {
+export function paginateTableRows(table: Table, startY: number, pageHeight: number, firstPage?: number, pages = new PageFlow(Math.max(1, pageHeight))): { slices: TablePageSlice[]; y: number } {
   const heights = table.rowHeights;
   const offsets = rowOffsets(heights);
   const headerCount = headerRowCount(table);
   const headerHeight = offsets[headerCount] ?? 0;
-  const page = Math.max(1, pageHeight);
   const slices: TablePageSlice[] = [];
   const splitTextRows = !table.anchorType;
   const total = offsets.at(-1)!;
@@ -31,12 +31,13 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
   let y = startY;
 
   while (row < heights.length && source < total - EPS) {
-    const firstPageTop = firstPage === undefined ? undefined : firstPage * page;
-    const aboveFirstContent = firstPageTop !== undefined && y < firstPageTop;
-    let room = aboveFirstContent ? firstPageTop + page - y : page - (y % page);
+    const firstPageTop = firstPage === undefined ? undefined : pages.start(firstPage);
+    const current = Math.max(y, firstPageTop ?? 0);
+    const page = pages.heightAtY(current);
+    const room = pages.remaining(current) + current - y;
     if (room <= EPS) {
       y += room;
-      room = page;
+      continue;
     }
     const atTop = room >= page - EPS;
     const header = row >= headerCount && headerHeight > EPS && headerHeight < page - EPS ? headerHeight : 0;
@@ -56,7 +57,7 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
     }
     const splitNext = splitTextRows && next < heights.length && !table.rows[next]?.keepOnPage
       && canSplitBefore(textBands(), offsets[next], limit);
-    const ideal = splitNext ? limit - CUT_BORDER_SPACE
+    const ideal = splitNext && limit - source > CUT_BORDER_SPACE + EPS ? limit - CUT_BORDER_SPACE
       : next > row ? Math.min(offsets[next], limit) : Math.min(offsets[row + 1], limit);
     if (ideal <= source + EPS) {
       y += room;

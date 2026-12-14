@@ -1,3 +1,4 @@
+import { renumberStory } from "../../edit/OutlineNumbering";
 import { HeaderFooterResolver } from "../../layout/page/HeaderFooterResolver";
 import { Block } from "../../model/block/Block";
 import { Paragraph } from "../../model/block/Paragraph";
@@ -9,7 +10,7 @@ import { BinaryWord, DOC_TABLE, type Sprm } from "./BinaryWord";
 import { binaryView, isCompoundFile } from "./CompoundFile";
 import { Drawing } from "../../model/inline/Drawing";
 import { readNumbering } from "./DocNumbering";
-import { readInlinePicture } from "./DocPictures";
+import { readFloatingPictures, readInlinePicture } from "./DocPictures";
 import { readHeadersAndFooters, readSections } from "./DocSections";
 import { byteProperty, DocStyles, docStyleId, paragraphProperties, property } from "./DocStyles";
 import { DocTable } from "./DocTables";
@@ -44,11 +45,28 @@ export class DocReader {
   }
 }
 
+export function readDocSettings(settings: DataView, document: Document): void {
+  if (settings.byteLength >= 12) {
+    document.evenAndOddHeaders = (settings.getUint8(0) & 1) !== 0;
+    document.defaultTabStopTwip = settings.getUint16(10, true) || undefined;
+  }
+  if (settings.byteLength >= 92) {
+    // Dop97 的 DopTypography.iJustification 占第 1、2 位。
+    const spacing = (settings.getUint16(90, true) >> 1) & 3;
+    document.characterSpacingControl = (["doNotCompress", "compressPunctuation", "compressPunctuationAndJapaneseKana"] as const)[spacing];
+  }
+  if (settings.byteLength >= 544) {
+    // Dop2000.copts 从 508 开始。copts80 后的第 3 位是反向的 fDontAdjustLineHeightInTable。
+    document.adjustLineHeightInTable = (settings.getUint8(512) & 0x08) === 0;
+  }
+}
+
 class DocImportSession {
   private readonly styles: DocStyles;
   private readonly numbering: Document["numbering"];
   private readonly warnings = new Set<string>();
   private paragraphId = 0;
+  private floating = new Map<number, Drawing>();
   private readonly pictures: { block: Block; offset: number }[] = [];
 
   constructor(private readonly binary: BinaryWord) {
@@ -57,20 +75,13 @@ class DocImportSession {
   }
 
   async read(): Promise<DocImport> {
+    if (this.binary.text.includes("\x08")) this.floating = await readFloatingPictures(this.binary);
     const sections = readSections(this.binary);
     const boundaries = new Set(sections.slice(1).map(({ start }) => start));
     const document = this.story(0, this.binary.bodyLength, "body", boundaries);
     document.sections = sections.map(({ section }) => section);
     const settings = binaryView(this.binary.table(DOC_TABLE.settings));
-    if (settings.byteLength >= 12) {
-      document.evenAndOddHeaders = (settings.getUint8(0) & 1) !== 0;
-      document.defaultTabStopTwip = settings.getUint16(10, true) || undefined;
-    }
-    if (settings.byteLength >= 92) {
-      // Dop97 的 DopTypography.iJustification 占第 1、2 位。
-      const spacing = (settings.getUint16(90, true) >> 1) & 3;
-      document.characterSpacingControl = (["doNotCompress", "compressPunctuation", "compressPunctuationAndJapaneseKana"] as const)[spacing];
-    }
+    readDocSettings(settings, document);
     readHeadersAndFooters(this.binary, document, (start, end, kind) => this.story(start, end, kind));
     assignSections(document);
     HeaderFooterResolver.inherit(document);
@@ -130,6 +141,7 @@ class DocImportSession {
     }
     this.closeTables(tables, 0);
     if (!document.paragraphs.head) document.addParagraph(this.emptyParagraph());
+    renumberStory(document);
     return document;
   }
 
@@ -149,6 +161,7 @@ class DocImportSession {
     const definition = sheet.get(id);
     const resolved = sheet.getResolved(definition?.type === "paragraph" ? id : sheet.defaultParagraphStyleId ?? "");
     const paragraph = new Paragraph(++this.paragraphId);
+    paragraph.documentIndentFontSizePx = sheet.docDefaultRun?.fontSizePx;
     paragraph.attrs = { ...sheet.docDefaults, ...resolved.paragraphAttrs, ...paragraphProperties(format.properties) };
     if (definition?.type === "paragraph") paragraph.attrs.styleId = id;
     paragraph.inheritedRunStyle = { ...sheet.docDefaultRun, ...resolved.runStyle };
@@ -211,7 +224,17 @@ class DocImportSession {
           this.pictures.push({ block, offset });
         }
       } else if (char === 0x08) {
-        this.warnings.add("部分图片和绘图对象");
+        const drawing = this.floating.get(start + match.index);
+        if (!drawing) {
+          this.warnings.add("部分图片和绘图对象");
+          continue;
+        }
+        const block = new Block();
+        block.style = style;
+        block.drawing = drawing;
+        paragraph.hasAnchor = true;
+        paragraph.addBlock(block);
+        if (!drawing.url) this.warnings.add("部分图片和绘图对象的预览");
       }
     }
     this.appendText(paragraph, text.slice(at), style, fields);

@@ -7,7 +7,7 @@ import type { ITextMeasurer } from "../measure/ITextMeasurer";
 import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
-import { PunctCompressor } from "./PunctCompressor";
+import { PunctCompressor, type PunctuationMode } from "./PunctCompressor";
 
 export class LineBreaker {
   private readonly metrics = new LineMetrics();
@@ -23,7 +23,7 @@ export class LineBreaker {
     this.positioner.setDefaultTab(px, decimalSymbol);
   }
 
-  break(tokens: LayoutToken[], contentWidth: number, fitDocxPunctuation: boolean, measurer: ITextMeasurer): Line[] {
+  break(tokens: LayoutToken[], contentWidth: number, mode: PunctuationMode, measurer: ITextMeasurer): Line[] {
     const lines: Line[] = [];
     if (tokens.length === 0) {
       return lines;
@@ -77,19 +77,21 @@ export class LineBreaker {
       const target = current(token);
       const available = this.available(target, contentWidth);
       const align = target.paragraph?.attrs.textAlign;
-      const fitInLine = fitDocxPunctuation && (align === "both" || align === "justify");
+      const fitInLine = mode !== "off" && (align === "both" || align === "justify");
       const kinsoku = !flagOff(target.paragraph?.attrs.kinsoku);
-      const last = gluedLastIndex(tokens, i, fitInLine && kinsoku);
-      const groupWidth = gluedWidth(tokens, i, last);
+      // 正文允许一个行末标点悬挂。受限单元格和关闭悬挂的段落保留行首禁则。
+      const keepClosing = fitInLine && kinsoku && (mode === "cell" || !tokens[i + 1]?.canOverflow);
+      const last = gluedLastIndex(tokens, i, keepClosing);
+      const groupWidth = gluedWidth(tokens, i, last, mode === "body");
       const need = target.width + groupWidth - available;
 
       if (target.length > 0 && need > 1e-6) {
         const pending = fitInLine ? tokens.slice(i, last + 1) : undefined;
-        if (this.compressor.tryCompress(target, need, kinsoku, pending)) {
+        if (this.compressor.tryCompress(target, need, kinsoku, pending, mode)) {
           this.append(target, token);
           continue;
         }
-        if (token.canOverflow && (!fitInLine || !kinsoku)) {
+        if (token.canOverflow && !target.overflowPun && (mode !== "cell" || !fitInLine || !kinsoku)) {
           this.append(target, token);
           target.overflowPun = true;
           continue;
@@ -199,7 +201,7 @@ export class LineBreaker {
     let node: LinkedNode<Word> | null = token.start;
     for (let i = 0; i < token.length && node; i += 1) {
       const width = node.data.kernedWidth;
-      if (count > 0 && used + width > room) {
+      if (count > 0 && used + width - node.data.spacingAfter > room) {
         break;
       }
       used += width;

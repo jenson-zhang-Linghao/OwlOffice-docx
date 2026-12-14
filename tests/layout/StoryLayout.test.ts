@@ -265,6 +265,41 @@ describe("StoryLayout", () => {
     expect(lines[0].maxCharHeight).toBeGreaterThanOrEqual(60);
   });
 
+  it("段落锚定的环绕图片放不下时与题注一起移到下一页", () => {
+    const document = doc("正文", "题注");
+    document.paragraphs.head!.data.attrs = { line: "900", lineRule: "exact" };
+    const caption = document.paragraphs.tail!.data;
+    const block = new Block();
+    block.drawing = new Drawing();
+    Object.assign(block.drawing, {
+      width: 180, height: 55, position: "anchor", anchorSet: { topFrom: "paragraph", top: 0, wrapType: "nowrap" },
+    });
+    caption.addBlock(block);
+    caption.hasAnchor = true;
+    new WordStreamBuilder().buildStoryOnly(document);
+    layout(document, 200, 100);
+    expect(document.anchors[0]).toMatchObject({ y: 100, pageIndex: 1 });
+    expect(caption.lines[0].top).toBeCloseTo(155);
+  });
+
+  it("行内大图按实际高度占用网格，题注和空分节标记不多占一页", () => {
+    const document = new Document();
+    const image = new Paragraph(1);
+    const drawing = Object.assign(new Drawing(), { width: 600, height: 480, position: "inline" as const });
+    image.addBlock(Object.assign(new Block(), { drawing }));
+    const caption = paragraph("题注", 2);
+    const marker = paragraph("", 3);
+    caption.attrs.line = marker.attrs.line = "360";
+    marker.attrs.endsSection = true;
+    for (const p of [image, caption, marker]) document.addParagraph(p);
+    new WordStreamBuilder().buildStoryOnly(document);
+    const lines = new StoryLayout().layout(document, {
+      contentWidth: 900, contentHeight: 554, linePitchPx: 20.8, measurer: new FallbackMeasurer(),
+    });
+    expect(lines[0].height).toBeCloseTo(24 * 20.8);
+    expect(lines[2].top + lines[2].height).toBeLessThanOrEqual(554);
+  });
+
   it("上下型锚定图会把后续行推到图下方", () => {
     const document = new Document();
     const first = paragraph("锚", 1);

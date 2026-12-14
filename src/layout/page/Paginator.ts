@@ -1,21 +1,19 @@
+import { PageFlow } from "./PageFlow";
 import { Line } from "../../model/line/Line";
 import type { Paragraph } from "../../model/block/Paragraph";
 import { flagOn } from "../../model/style/ParagraphAttrs";
 import { paginateTableRows } from "./TablePagination";
 
 export class Paginator {
-  paginate(lines: Line[], pageHeight: number): Line[] {
-    const height = Math.max(1, pageHeight);
+  private pages = new PageFlow(Infinity);
+
+  paginate(lines: Line[], pageHeight: number, pages = new PageFlow(Math.max(1, pageHeight))): Line[] {
+    this.pages = pages;
     const result: Line[] = [];
     let y = 0;
 
-    const remaining = () => height - (y % height);
-    const skipToNextPage = () => {
-      const rest = remaining();
-      if (rest < height) {
-        y += rest;
-      }
-    };
+    const remaining = () => pages.remaining(y);
+    const skipToNextPage = () => { y = pages.next(y); };
 
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
@@ -24,41 +22,47 @@ export class Paginator {
       }
       if (line.type === "page") {
         line.top = y;
-        line.height = pageBreakAdvance(y, height, result.at(-1)?.type === "page");
+        line.height = pages.breakAdvance(y, result.at(-1)?.type === "page");
         line.fullHeight = line.height;
         result.push(line);
         y += line.height;
         continue;
       }
       if (line.type === "table") {
-        y = this.splitTable(line, y, height, result);
-        y = this.afterSection(line, y, height);
+        y = this.splitTable(line, y, pages.heightAtY(y), result);
+        y = pages.afterSection(line, y);
         continue;
       }
 
-      if (flagOn(line.paragraph?.attrs.pageBreakBefore) && line.isFirst && y > 0 && !atPageTop(y, height)) {
+      if (flagOn(line.paragraph?.attrs.pageBreakBefore) && line.isFirst && y > 0 && !this.pages.atTop(y)) {
         skipToNextPage();
       }
       if (flagOn(line.paragraph?.attrs.keepLines) && line.isFirst && !line.type) {
-        const span = this.spanHeight(lines, index, atPageTop(y, height));
-        if (span <= height && remaining() < span && !atPageTop(y, height)) {
+        const span = this.spanHeight(lines, index, this.suppressBefore(line, y));
+        if (span <= pages.heightAtY(y) && remaining() < span && !this.pages.atTop(y)) {
           skipToNextPage();
         }
       }
-      y = this.holdWithPrevious(line, y, height, result);
+      y = this.holdWithPrevious(line, y, pages.heightAtY(y), result);
 
-      if (this.widowPushes(line, lines[index + 1], remaining(), height)) {
+      if (this.widowPushes(line, lines[index + 1], remaining(), pages.heightAtY(y))) {
         skipToNextPage();
       }
 
-      const needed = this.placeHeight(line, y, height);
-      if (needed <= height && remaining() < needed) {
+      // 页尾仅剩空分节标记时，允许舍去行框的额外留白，避免标记单独挤出一页。
+      if (line.paragraph?.attrs.endsSection && line.isFirst && line.isLast && line.length === 1 &&
+        line.startNode?.data.isEnterChar() && line.height > remaining() &&
+        line.maxCharHeight + line.beforeHeight <= remaining() && line.paragraph.attrs.lineRule !== "exact") {
+        line.height = line.fullHeight = remaining();
+      }
+      const needed = this.placeHeight(line, y);
+      if (remaining() + 1e-7 < needed && !pages.atTop(y)) {
         if (this.isOrphan(line, result.at(-1), remaining())) {
           skipToNextPage();
           const prev = result.at(-1);
           if (prev) {
             prev.top = y;
-            if (atPageTop(y, height)) {
+            if (this.pages.atTop(y)) {
               this.stripBefore(prev);
             }
             y += prev.height;
@@ -68,41 +72,23 @@ export class Paginator {
         }
       }
 
-      if (atPageTop(y, height)) {
+      if (this.suppressBefore(line, y)) {
         this.stripBefore(line);
       }
       line.top = y;
       result.push(line);
       y += line.height;
-      y = this.afterSection(line, y, height);
+      y = pages.afterSection(line, y);
     }
     return result;
   }
 
-  private afterSection(line: Line, y: number, height: number): number {
-    const kind = line.paragraph?.sectionBreak;
-    if (!line.isLast || !kind || kind === "continuous" || line.type === "page") {
-      return y;
-    }
-    const skip = () => {
-      const rest = height - (y % height);
-      if (rest < height) {
-        y += rest;
-      }
-    };
-    skip();
-    if (kind === "evenPage" || kind === "oddPage") {
-      const next = Math.floor(y / height) + 1;
-      const even = next % 2 === 0;
-      if (kind === "evenPage" ? !even : even) {
-        skip();
-      }
-    }
-    return y;
+  private suppressBefore(line: Line, y: number): boolean {
+    return this.pages.suppressBefore(y) && !flagOn(line.paragraph?.attrs.pageBreakBefore);
   }
 
-  private placeHeight(line: Line, y: number, pageHeight: number): number {
-    if (atPageTop(y, pageHeight) && line.isFirst) {
+  private placeHeight(line: Line, y: number): number {
+    if (line.isFirst && this.suppressBefore(line, y)) {
       return line.height - line.beforeHeight;
     }
     return line.height;
@@ -143,16 +129,16 @@ export class Paginator {
       return y;
     }
     const start = paragraphStart(result, prev.paragraph);
-    if (!start || atPageTop(start.top, pageHeight)) {
+    if (!start || this.pages.atTop(start.top)) {
       return y;
     }
-    if (Math.floor(start.top / pageHeight) !== Math.floor(y / pageHeight)) {
+    if (this.pages.index(start.top) !== this.pages.index(y)) {
       return y;
     }
-    if (remainingAt(y, pageHeight) >= this.placeHeight(line, y, pageHeight)) {
+    if (this.pages.remaining(y) >= this.placeHeight(line, y)) {
       return y;
     }
-    const nextTop = (Math.floor(start.top / pageHeight) + 1) * pageHeight;
+    const nextTop = this.pages.next(start.top);
     const shift = nextTop - start.top;
     for (let i = result.length - 1; i >= 0; i -= 1) {
       const item = result[i];
@@ -163,7 +149,7 @@ export class Paginator {
     }
     const moved = paragraphStart(result, prev.paragraph);
     let dropped = 0;
-    if (moved && atPageTop(moved.top, pageHeight)) {
+    if (moved && this.pages.atTop(moved.top)) {
       dropped = moved.beforeHeight;
       this.stripBefore(moved);
       if (dropped > 0) {
@@ -208,7 +194,7 @@ export class Paginator {
     const table = line.startNode?.data.table;
     const heights = table?.rowHeights ?? [];
     if (!table || heights.length === 0) {
-      const rem = pageHeight - (y % pageHeight);
+      const rem = this.pages.remaining(y);
       if (line.height <= pageHeight && rem < line.height && rem < pageHeight) {
         y += rem;
       }
@@ -219,7 +205,7 @@ export class Paginator {
       return y + line.height;
     }
 
-    const laid = paginateTableRows(table, y, pageHeight);
+    const laid = paginateTableRows(table, y, pageHeight, undefined, this.pages);
     for (const [index, slice] of laid.slices.entries()) {
       const copy = this.cloneTableLine(line, slice.from, slice.to, slice.height);
       copy.tableHeaderRows = slice.headerRows;
@@ -249,28 +235,8 @@ export class Paginator {
   }
 }
 
-function atPageTop(y: number, pageHeight: number): boolean {
-  if (!Number.isFinite(pageHeight) || pageHeight <= 0) {
-    return false;
-  }
-  const rem = pageHeight - (y % pageHeight);
-  return rem >= pageHeight - 0.5;
-}
-
-/** 分页符把后面的内容推到下页。紧挨着的第二个分页符在页顶时再占满一页，形成空白页。 */
 export function pageBreakAdvance(y: number, pageHeight: number, prevIsPage: boolean): number {
-  if (!Number.isFinite(pageHeight) || pageHeight <= 0) {
-    return 0;
-  }
-  const rem = pageHeight - (y % pageHeight);
-  if (atPageTop(y, pageHeight)) {
-    return prevIsPage ? pageHeight : 0;
-  }
-  return rem;
-}
-
-function remainingAt(y: number, pageHeight: number): number {
-  return pageHeight - (y % pageHeight);
+  return new PageFlow(Math.max(1, pageHeight)).breakAdvance(y, prevIsPage);
 }
 
 function paragraphStart(lines: Line[], paragraph: Paragraph | null): Line | undefined {
