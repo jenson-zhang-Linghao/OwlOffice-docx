@@ -56,6 +56,12 @@ export type AddDefinition = (definition: (id: string) => string) => string;
 export function readBrush(data: EmfRecord, define: AddDefinition): string | undefined {
   const type = data.u32(4);
   if (type === 0) return color(data.u32(8));
+  if (type === 1 && data.u32(8) === 3) { // HatchStyleBackwardDiagonal
+    const ink = color(data.u32(12)), paper = color(data.u32(16));
+    const id = define(id => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="8" height="8">`
+      + `<rect width="8" height="8" fill="${paper}"/><path d="M0 8L8 0" stroke="${ink}"/></pattern>`);
+    return `url(#${id})`;
+  }
   if (type !== 3 && type !== 4) return undefined;
 
   const flags = data.u32(8);
@@ -109,7 +115,7 @@ export function readBrush(data: EmfRecord, define: AddDefinition): string | unde
   return `url(#${id})`;
 }
 
-interface LineCap { path: string; scale: number }
+interface LineCap { path: string; scale: number; stroke: boolean }
 export interface EmfPen { paint: string; width: number; attrs: string; start?: LineCap; end?: LineCap }
 
 export function readPen(data: EmfRecord, define: AddDefinition): EmfPen | undefined {
@@ -142,9 +148,10 @@ export function readPen(data: EmfRecord, define: AddDefinition): EmfPen | undefi
     const size = data.u32(offset);
     const cap = data.subrecord(offset + 4, size);
     offset += 4 + size;
-    if (cap.u32(4) !== 0 || cap.u32(8) !== 1) return undefined;
+    const mode = cap.u32(8);
+    if (cap.u32(4) !== 0 || (mode !== 1 && mode !== 2)) return undefined;
     const outline = readPath(cap.subrecord(60, cap.u32(56)));
-    return outline && { path: outline.path, scale: cap.number(36) };
+    return outline && { path: outline.path, scale: cap.number(36), stroke: mode === 2 };
   };
   const start = flags & 0x800 ? nextCap() : undefined;
   const end = flags & 0x1000 ? nextCap() : undefined;

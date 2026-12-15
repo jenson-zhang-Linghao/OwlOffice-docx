@@ -1,6 +1,6 @@
 {
   "name": "@owloffice/word",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Embeddable browser Word document editor with DOC/DOCX import, DOCX export, and table editing",
   "license": "MIT",

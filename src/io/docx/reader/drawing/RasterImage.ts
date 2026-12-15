@@ -1,9 +1,12 @@
-/** 把 Word 媒体转成浏览器能画的 data URL，并保留原始字节供写回。 */
+import { base64ToBytes, bytesToBase64 } from "../../../../shared/base64";
 import { browserImageMime, imageExtension, needsPicturePreview, pictureKind } from "../../../ImageFormat";
 import { readEmfPlusPreview } from "./EmfPlusPreview";
 import { metafilePreview } from "./MetafilePreview";
 import { tiffPreview } from "./TiffPreview";
 
+export { base64ToBytes, bytesToBase64 } from "../../../../shared/base64";
+
+/** 把 Word 媒体转成浏览器能画的 data URL，并保留原始字节供写回。 */
 export interface ResolvedImage {
   size?: { width: number; height: number };
   /** 画布使用。可包含从 EMF+ 绘图指令生成的 SVG。 */
@@ -70,24 +73,6 @@ export function resolveImage(ext: string, base64: string): ResolvedImage {
 export function imageSourceUrl(ext: string, base64: string): string {
   const kind = imageExtension(ext);
   return dataUrl(browserImageMime(kind) ?? `image/${kind || "png"}`, base64);
-}
-
-export function base64ToBytes(data: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(data);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const step = 0x8000;
-  for (let i = 0; i < bytes.length; i += step) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + step));
-  }
-  return btoa(binary);
 }
 
 function dataUrl(mime: string, base64: string): string {

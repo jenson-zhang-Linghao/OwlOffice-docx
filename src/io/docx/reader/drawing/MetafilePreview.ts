@@ -4,12 +4,14 @@ import { EmfRecord, formatNumbers, IDENTITY, multiply, rectangle, transform, typ
 type BitmapPreview = (record: Uint8Array, width: number, height: number) => string | undefined;
 
 type Pen = { stroke: string; width: number; dash?: string };
-type Brush = { fill: string };
+type Brush = { fill: string; coverage?: number };
 type Tool = Pen | Brush | GdiFont;
 
 interface Context {
   line: Pen;
   fill: string;
+  coverage?: number;
+  rop2: number;
   font: GdiFont;
   ink: string;
   background: string;
@@ -47,6 +49,40 @@ function stock(index: number): Tool | undefined {
 function pen(style: number, width: number, color: number): Pen {
   const pattern = ["", "6 3", "1 2", "6 2 1 2", "6 2 1 2 1 2"];
   return { stroke: (style & 15) === 5 ? "none" : rgb(color), width: Math.abs(width) || 1, dash: pattern[style & 15] };
+}
+
+// Office uses an 8x8 monochrome DIB as a dither mask between two
+// identical XOR operations. Approximate the dots with their mean opacity.
+function maskCoverage(data: EmfRecord): number | undefined {
+  const info = data.u32(8) - 8, bits = data.u32(16) - 8;
+  if (data.u32(4) !== 0 || info < 24 || data.u32(12) !== 48 || bits < info + 48 ||
+      data.u32(20) !== 32 || !data.has(bits, 32) || data.u32(info) !== 40 ||
+      data.i32(info + 4) !== 8 || Math.abs(data.i32(info + 8)) !== 8 ||
+      data.u16(info + 14) !== 1 || data.u32(info + 16) !== 0 ||
+      data.u32(info + 40) !== 0 || data.u32(info + 44) !== 0xffffff) return;
+  let opaque = 64;
+  for (let row = 0; row < 8; row++) {
+    for (let byte = data.u8(bits + row * 4); byte; byte &= byte - 1) opaque--;
+  }
+  return opaque / 64;
+}
+
+function multiPath(data: EmfRecord, short: boolean, closed: boolean): string | undefined {
+  const groups = data.u32(16), count = data.u32(20), stride = short ? 4 : 8;
+  let at = 24 + groups * 4;
+  if (!groups || groups > count / 2 || !data.has(at, count * stride)) return;
+  const end = at + count * stride;
+  const paths: string[] = [];
+  for (let i = 0; i < groups; i++) {
+    const size = data.u32(24 + i * 4);
+    if (size < 2 || at + size * stride > end) return;
+    const coords: string[] = [];
+    for (let j = 0; j < size; j++, at += stride) {
+      coords.push(formatNumbers(short ? data.point(at, true) : [data.i32(at), data.i32(at + 4)]));
+    }
+    paths.push("M" + coords.join(" ") + (closed ? "Z" : ""));
+  }
+  return at === end ? paths.join(" ") : undefined;
 }
 
 /** Classic GDI drawing records only. Reject unsupported painting instead of substituting a partial drawing. */
@@ -88,7 +124,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
   const tools = new Map<number, Tool>();
   let next = 0;
   let state: Context = {
-    line: { stroke: "black", width: 1 }, fill: "white", cursor: [0, 0],
+    line: { stroke: "black", width: 1 }, fill: "#ffffff", rop2: 13, cursor: [0, 0],
     font: DEFAULT_FONT, ink: "black", background: "white", align: 0,
     world: IDENTITY, window: [0, 0], viewport: [0, 0], clips: [], evenOdd: true,
   };
@@ -117,12 +153,33 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
     body.push(xml);
   };
   let mask: { id: string; box: string } | undefined;
+  // (destination XOR source) AND mask XOR source selects the source
+  // wherever the mask is black. Only accept a complete, matched triplet.
+  let xor: { record: Uint8Array; fill?: string; image?: string; painted: boolean } | undefined;
+  const toggleXor = (record: Uint8Array, fill?: string, image?: string) => {
+    if (xor) {
+      const first = xor.record;
+      if (!xor.painted || fill !== xor.fill || record.length !== first.length ||
+          !record.every((b, i) => b === first[i])) return false;
+      xor = undefined;
+    } else {
+      xor = { record, fill, image, painted: false };
+    }
+    return true;
+  };
   let path: string[] | undefined;
   let recording = false;
   let points = 0;
   let records = 0;
   const add = (geometry: string, closed: boolean, stroke = true) => {
     const { line, fill } = state;
+    if (xor || (closed && state.coverage !== undefined)) {
+      if (!xor?.fill || xor.painted || state.coverage === undefined || state.rop2 !== 9 ||
+          !closed || (stroke && line.stroke !== "none")) throw new RangeError("Unsupported masked shape");
+      emit(`<${geometry} fill="${xor.fill}" opacity="${state.coverage}"/>`);
+      xor.painted = true;
+      return;
+    }
     const dash = line.dash ? ` stroke-dasharray="${line.dash}"` : "";
     emit(`<${geometry} fill="${closed ? fill : "none"}" stroke="${stroke ? line.stroke : "none"}" stroke-width="${line.width}"${dash}/>`);
   };
@@ -137,7 +194,11 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
     }
   };
 
-  while (at < limit && ++records <= 30000) {
+  // Large Office diagrams can use more than ten records per scanline.
+  // Retain independent byte, point and generated SVG limits.
+  const recordLimit = emf ? Math.min(350000, Math.max(30000, Math.floor(limit / 32))) : 30000;
+  const pointLimit = emf ? 250000 : 150000;
+  while (at < limit && ++records <= recordLimit) {
     const size = emf ? file.u32(at + 4) : file.u32(at) * 2;
     const type = emf ? file.u32(at) : file.u16(at + 4);
     const prefix = emf ? 8 : 6;
@@ -145,9 +206,10 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
     const data = file.subrecord(at + prefix, size - prefix);
     at += size;
     if (mask && type !== 81) return;
+    if (xor && [83, 84, 81].includes(type) && !(type === 81 && xor.image && data.u32(60) === 0x660046)) return;
     if (type === (emf ? 14 : 0)) {
       const view: Rect = [...origin, ...extent];
-      if (recording || !body.length || extent[0] <= 0 || extent[1] <= 0) return;
+      if (xor || recording || !body.length || extent[0] <= 0 || extent[1] <= 0) return;
       const scale = Math.min(2, 2048 / Math.max(...extent));
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(extent[0] * scale)}" height="${Math.ceil(extent[1] * scale)}" viewBox="${formatNumbers(view)}"><defs>${defs.join("")}</defs>${body.join("")}</svg>`;
     }
@@ -193,6 +255,8 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       if (state.clips.length >= 32) return;
       const id = clip([x, y, Math.max(0, r - x), Math.max(0, b - y)], mapping(state));
       state.clips = [...state.clips, id];
+    } else if (emf && type === 20) {
+      state.rop2 = data.u32(0);
     } else if (emf && type === 19) {
       state.evenOdd = data.u32(0) === 1;
     } else if (emf && type === 67) { // SelectClipPath
@@ -205,8 +269,15 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       defs.push(`<clipPath id="${id}"><path d="${path.join(" ")}" transform="${transform(mapping(state))}" clip-rule="${rule}"/></clipPath>`);
       state.clips = [...state.clips, id];
       path = undefined;
-    } else if (emf && type === 75 && data.u32(0) === 0 && data.u32(4) === 5) {
+    } else if (emf && type === 75 && data.u32(4) === 5) { // ExtSelectClipRgn, RGN_COPY
       state.clips = [];
+      if (data.u32(0)) {
+        // A single rectangle of RGNDATA is already in device coordinates.
+        if (data.u32(0) !== 48 || data.u32(8) !== 32 || data.u32(12) !== 1 || data.u32(16) !== 1 || data.u32(20) !== 16) return;
+        const [x, y] = point(40), [right, bottom] = point(48);
+        if (right <= x || bottom <= y) return;
+        state.clips = [clip([x, y, right - x, bottom - y])];
+      }
     } else if (type === (emf ? 24 : 0x0209)) {
       state.ink = rgb(data.u32(0));
     } else if (type === (emf ? 25 : 0x0201)) {
@@ -217,18 +288,28 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       const xml = gdiText(data, emf, type, state, clip);
       if (xml === undefined) return;
       if (xml) emit(xml);
+    } else if (emf && type === 94) { // CreateDIBPatternBrushPt
+      const coverage = maskCoverage(data);
+      if (coverage === undefined) return;
+      tools.set(data.u32(0), { fill: "none", coverage });
     } else if (emf && type === 95) { // ExtCreatePen with a solid brush
       if (data.u32(28) !== 0 || data.u32(40) !== 0) return;
       tools.set(data.u32(0), pen(data.u32(20), data.u32(24), data.u32(32)));
     } else if (emf && type === 81) { // StretchDIBits
       if (!bitmap || data.i32(24) || data.i32(28) || data.u32(56) || recording) return;
-      const box = rectangle([data.i32(16), data.i32(20), data.i32(64), data.i32(68)]);
-      if (data.i32(64) <= 0 || data.i32(68) <= 0) return;
+      const x = data.i32(16), y = data.i32(20), w = data.i32(64), h = data.i32(68);
+      if (!w || !h) return;
+      const box = rectangle([Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h)]);
+      const mirror = w < 0 || h < 0
+        ? ` transform="${transform([Math.sign(w), 0, 0, Math.sign(h), w < 0 ? 2 * x + w : 0, h < 0 ? 2 * y + h : 0])}"`
+        : "";
       const src = bitmap(file.slice(at - size, size), data.i32(32), data.i32(36));
       if (!src) return;
-      const image = `<image ${box} preserveAspectRatio="none" href="${src}"/>`;
+      const image = `<image ${box}${mirror} preserveAspectRatio="none" href="${src}"/>`;
       const op = data.u32(60);
-      if (op === 0xee0086 && !mask && defs.length < 4096) {
+      if (op === 0x660046 && !mask) {
+        if (!toggleXor(file.slice(at - size, size), undefined, image)) return;
+      } else if (op === 0xee0086 && !mask && defs.length < 4096) {
         // SRCPAINT 的黑白掩码与紧邻的 SRCAND 彩图共同描述透明位图。
         const id = "mask" + defs.length;
         defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" ${box}>${image}</mask>`);
@@ -239,8 +320,17 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       } else if (op === 0xcc0020 && !mask) {
         emit(image);
       } else return;
-    } else if (emf && type === 76 && data.u32(32) === 0xaa0029) {
-      continue; // DST keeps the existing pixels.
+    } else if (emf && type === 76) { // BitBlt with no source bitmap
+      const op = data.u32(32);
+      if (op === 0xaa0029) continue; // DST keeps the existing pixels.
+      if (op === 0x5a0049) { // PATINVERT
+        if (state.fill === "none" || !toggleXor(file.slice(at - size, size), state.fill)) return;
+      } else if (op === 0xa000c9 && xor && !xor.painted && state.coverage !== undefined) {
+        const box = rectangle([data.i32(16), data.i32(20), data.i32(24), data.i32(28)]);
+        const source = xor.image ?? `<rect ${box} fill="${xor.fill}"/>`;
+        emit(`<g opacity="${state.coverage}">${source}</g>`);
+        xor.painted = true;
+      } else return;
     } else if (emf ? [38, 39, 82].includes(type) : [0x02fa, 0x02fc, 0x02fb].includes(type)) {
       const key = emf ? data.u32(0) : next;
       const pos = emf ? 4 : 0;
@@ -259,8 +349,10 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       const flag = emf ? 0x80000000 : 0x8000;
       const tool = key >= flag ? stock(key - flag) : tools.get(key);
       if (!tool) return;
-      if ("fill" in tool) state.fill = tool.fill;
-      else if ("stroke" in tool) state.line = tool;
+      if ("fill" in tool) {
+        state.fill = tool.fill;
+        state.coverage = tool.coverage;
+      } else if ("stroke" in tool) state.line = tool;
       else state.font = tool;
     } else if (type === (emf ? 40 : 0x01f0)) {
       const key = emf ? data.u32(0) : data.u16(0);
@@ -300,6 +392,14 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       add(type === (emf ? 42 : 0x0418)
         ? `ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}"`
         : `rect x="${x}" y="${y}" width="${w}" height="${h}"`, true);
+    } else if (emf && [7, 8, 90, 91].includes(type)) {
+      const closed = type === 8 || type === 91;
+      points += data.u32(20);
+      if (points > pointLimit) return;
+      const d = multiPath(data, type >= 90, closed);
+      if (!d) return;
+      if (recording) path!.push(d);
+      else add(`path d="${d}" fill-rule="${state.evenOdd ? "evenodd" : "nonzero"}"`, closed);
     } else if (emf ? [2, 3, 4, 5, 6, 85, 86, 87, 88, 89].includes(type) : [0x0324, 0x0325].includes(type)) {
       const n = emf ? data.u32(16) : data.u16(0);
       const short = !emf || type >= 85;
@@ -308,7 +408,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
       points += n;
       const relativeToCursor = emf && [5, 6, 88, 89].includes(type);
       const bezier = emf && [2, 5, 85, 88].includes(type);
-      if (n < (relativeToCursor ? 1 : 2) || points > 150000 || !data.has(start, step * n)) return;
+      if (n < (relativeToCursor ? 1 : 2) || points > pointLimit || !data.has(start, step * n)) return;
       if (bezier && (n - (relativeToCursor ? 0 : 1)) % 3) return;
       const vertex = (i: number) => short ? data.point(start + i * step, true) : point(start + i * step);
       const values = Array.from({ length: n }, (_, i) => formatNumbers(vertex(i)));
@@ -326,7 +426,7 @@ function play(kind: "emf" | "wmf", file: EmfRecord, bitmap?: BitmapPreview): str
           add(`${closed ? "polygon" : "polyline"} points="${values.join(" ")}"`, closed);
         }
       }
-    } else if (!(emf ? [13, 17, 18, 20, 21, 28, 48, 58, 70, 98, 115] : [0x0102, 0x0103, 0x0106, 0x0107]).includes(type)) {
+    } else if (!(emf ? [13, 17, 18, 21, 28, 48, 58, 70, 98, 115] : [0x0102, 0x0103, 0x0106, 0x0107]).includes(type)) {
       return;
     }
   }

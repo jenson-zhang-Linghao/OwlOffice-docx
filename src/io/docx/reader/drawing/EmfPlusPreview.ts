@@ -1,9 +1,10 @@
+import { bytesToBase64 } from "../../../../shared/base64";
 import { fontAttributes, svgText, type MetafileFont } from "./MetafileText";
 import { readBrush, readPath, readPen, type EmfPath, type EmfPen } from "./EmfPlusObjects";
 import { color, COMPRESSED, EmfRecord, formatNumbers, IDENTITY, multiply, rectangle, SOLID_COLOR, transform, type Matrix, type Rect } from "./EmfPlusRecords";
 
 type Scene = { viewport: Rect; body: string[] };
-type Clip = { rect?: Rect; path?: string; infinite?: boolean };
+type Clip = { union?: string; rect?: Rect; path?: string; infinite?: boolean };
 type EmfObject =
   | { kind: "brush"; paint: string }
   | { kind: "path"; path: EmfPath }
@@ -19,6 +20,43 @@ const EMF_EOF = 14;
 const EMF_SIGNATURE = 0x464d4520;
 const EMF_PLUS_SIGNATURE = 0x2b464d45;
 const MAX_DRAWING_BYTES = 20 * 1024 * 1024;
+
+// Compressed EmfPlusBitmap records may leave Width and Height at zero.
+// Use the PNG header for the intrinsic size, before applying the source crop.
+function pngScene(data: EmfRecord): Scene | undefined {
+  if (!data.has(28, 33) || data.u32(24) !== 1 || data.u32(28) !== 0x474e5089 ||
+      data.u32(32) !== 0x0a1a0a0d || data.u32(36) !== 0x0d000000 || data.u32(40) !== 0x52444849) return;
+  const bytes = data.slice(28, data.size - 28);
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const width = header.getUint32(16), height = header.getUint32(20);
+  if (!width || !height || width > 32768 || height > 32768 || width * height > 32000000) return;
+  const image = `<image width="${width}" height="${height}" href="data:image/png;base64,${bytesToBase64(bytes)}"/>`;
+  return { viewport: [0, 0, width, height], body: [image] };
+}
+
+// A prefix tree containing only OR nodes and rectangles is a union.
+// Draw all rectangles as a single nonzero path so overlaps are painted once.
+function regionUnion(data: EmfRecord): string | undefined {
+  let open = 1, at = 8;
+  const path: string[] = [];
+  const count = data.u32(4) + 1;
+  if (count > 8192) return;
+  for (let i = 0; i < count; i++) {
+    if (!open) return;
+    const type = data.u32(at);
+    at += 4;
+    if (type === 2) {
+      open++;
+    } else if (type === 0x10000000) {
+      const [x, y, w, h] = data.rect(at);
+      if (w < 0 || h < 0) return;
+      path.push(`M${x} ${y}h${w}v${h}h${-w}Z`);
+      at += 16;
+      open--;
+    } else return;
+  }
+  if (!open && at === data.size) return path.join(" ");
+}
 
 /** Plays the supported EMF+ drawing records into a self-contained SVG for the canvas image cache. */
 export function readEmfPlusPreview(bytes: Uint8Array): { recognized: boolean; dual: boolean; svg?: string } {
@@ -142,11 +180,16 @@ class EmfPlusPlayback {
         const type = data.u32(8);
         if (type === 0x10000003 || type === 0x10000002) object = { kind: "clip", clip: { infinite: type === 0x10000003 } };
         if (type === 0x10000000) object = { kind: "clip", clip: { rect: data.rect(12) } };
+        if (type === 2) {
+          const path = regionUnion(data);
+          if (path) object = { kind: "clip", clip: { union: path } };
+        }
         break;
       }
       case 5: {
-        if (this.depth >= 3 || data.u32(4) !== 2) break;
-        const scene = readScene(data.subrecord(16, data.u32(12)), this.definitions, this.depth + 1, () => {});
+        const type = data.u32(4);
+        const scene = type === 1 ? pngScene(data) : type === 2 && this.depth < 3
+          ? readScene(data.subrecord(16, data.u32(12)), this.definitions, this.depth + 1, () => {}) : undefined;
         if (scene) object = { kind: "image", scene };
         break;
       }
@@ -191,7 +234,8 @@ class EmfPlusPlayback {
     if (mode !== 0 && mode !== 1 && mode !== 4) return false;
     if (mode === 0) this.masks = [];
     if (clip.infinite && mode !== 4) return true;
-    const tag = clip.path !== undefined ? `<path d="${clip.path}" clip-rule="evenodd" fill-rule="evenodd" transform="${this.matrix()}"/>`
+    const tag = clip.union ? `<path d="${clip.union}" transform="${this.matrix()}"/>`
+      : clip.path !== undefined ? `<path d="${clip.path}" clip-rule="evenodd" fill-rule="evenodd" transform="${this.matrix()}"/>`
       : clip.rect ? `<rect ${rectangle(clip.rect)} transform="${this.matrix()}"/>`
       : clip.infinite ? `<rect ${rectangle(this.viewport)}/>` : "";
     const id = mode === 4
@@ -232,8 +276,13 @@ class EmfPlusPlayback {
   }
 
   private strokePath(path: EmfPath, pen: EmfPen): boolean {
-    const cap = (at: EmfPath["start"], shape: EmfPen["start"], start: boolean) =>
-      at && shape ? `<path d="${shape.path}" fill="${pen.paint}" transform="translate(${formatNumbers(at.point)}) rotate(${at.angle - 90 + (start ? 180 : 0)}) scale(${Math.max(1, pen.width) * shape.scale})"/>` : "";
+    const cap = (at: EmfPath["start"], shape: EmfPen["start"], start: boolean) => {
+      if (!at || !shape) return "";
+      const paint = shape.stroke ? `fill="none" stroke="${pen.paint}"` : `fill="${pen.paint}"`;
+      const angle = at.angle - 90 + (start ? 180 : 0);
+      const scale = Math.max(1, pen.width) * shape.scale;
+      return `<path d="${shape.path}" ${paint} transform="translate(${formatNumbers(at.point)}) rotate(${angle}) scale(${scale})"/>`;
+    };
     return this.paint(`<path d="${path.path}" fill="none" stroke="${pen.paint}" stroke-width="${pen.width}" ${pen.attrs}/>`
       + cap(path.start, pen.start, true) + cap(path.end, pen.end, false));
   }
@@ -323,6 +372,13 @@ class EmfPlusPlayback {
       case 0x400c: // FillPolygon
       case 0x400d: // DrawLines
       case 0x4019: return this.drawPoints(type, flags, data); // DrawBeziers
+      case 0x4013: { // FillRegion
+        const clip = this.get(id, "clip")?.clip;
+        const fill = this.brush(flags, data.u32(0));
+        if (!clip || !fill) return false;
+        if (clip.union) return this.paint(`<path d="${clip.union}" fill="${fill}"/>`);
+        return !!clip.rect && this.paint(`<rect ${rectangle(clip.rect)} fill="${fill}"/>`);
+      }
       case 0x4014: {
         const path = this.get(id, "path");
         const fill = this.brush(flags, data.u32(0));
