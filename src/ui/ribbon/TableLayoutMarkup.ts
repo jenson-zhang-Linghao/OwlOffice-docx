@@ -113,6 +113,9 @@ export function readTableAction(button: HTMLButtonElement): TableLayoutAction | 
       width: changed("width") ? (input("width") ? pixels("width") : null) : undefined,
       heightRule: changed("rule") || changed("height") ? input("rule") as "auto" | "atLeast" | "exact" : undefined,
       height: pixels("height"),
+      floating: changed("wrap") ? input("wrap") === "around" : undefined,
+      gap: input("wrap") === "around" && changed("wrapGap") ? pixels("wrapGap") : undefined,
+      allowSplit: changed("rowBreak") && input("rowBreak") ? input("rowBreak") === "allow" : undefined,
     };
   }
   return { type: type as TableCommandName };
@@ -196,6 +199,13 @@ function propertiesForm(): string {
     <label>${t("表格宽度")}<input name="width" type="number" min="0.01" step="any" aria-label="${t("表格宽度（厘米）")}" /><span>cm</span></label>
     <label>${t("行高规则")}<select name="rule"><option value="auto">${t("自动")}</option><option value="atLeast">${t("最小值")}</option><option value="exact">${t("固定值")}</option></select></label>
     <label>${t("指定行高")}<input name="height" type="number" min="0.01" step="any" aria-label="${t("指定行高（厘米）")}" /><span>cm</span></label>
+    <label>${t("文字环绕")}<select name="wrap"><option value="inline">${t("嵌入型")}</option><option value="around">${t("四周型")}</option></select></label>
+    <label>${t("左右间距")}<input name="wrapGap" type="number" min="0" max="55" required step="any"/><span>cm</span></label>
+    <label>${t("跨页断行")}<select name="rowBreak">
+      <option value="" disabled>${t("混合设置")}</option>
+      <option value="allow">${t("允许断行")}</option>
+      <option value="keep">${t("保持整行")}</option>
+    </select></label>
     ${item(t("应用"), "properties")}
   </form>`;
 }

@@ -72,7 +72,7 @@ export class WordStreamBuilder {
         word.block = block;
         word.paragraph = paragraph;
         document.words.append(word);
-      } else if (block.charType === "page") {
+      } else if (block.charType === "page" || block.charType === "column") {
         const word = new Word();
         word.kind = "page";
         word.block = block;

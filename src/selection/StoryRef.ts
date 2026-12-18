@@ -6,7 +6,8 @@ export type StoryRef =
   | { slot: "body" }
   | { slot: "header"; kind?: HeaderFooterType; sectionIndex?: number }
   | { slot: "footer"; kind?: HeaderFooterType; sectionIndex?: number }
-  | { slot: "cell"; cell: TableCell }
+  // Visual copy of a repeated header. All copies share the same story and history.
+  | { slot: "cell"; cell: TableCell; headerCopy?: number }
   | { slot: "textbox"; block: Block };
 
 export function isVerticalTextStory(story: StoryRef): boolean {

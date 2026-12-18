@@ -7,12 +7,13 @@ import type { Word } from "../model/inline/Word";
 import { paragraphStartWord } from "../model/flatten/WordStreamBuilder";
 import { twipToPx } from "../shared/units";
 import { paragraphGridPitch, type LayoutConstraints } from "./LayoutConstraints";
-import { sectionGridPitch } from "./line/FontGrid";
+import { applyCharacterGrid, sectionGridPitch } from "./line/FontGrid";
 import type { Table } from "../model/table/Table";
 import { punctuationMode } from "./line/PunctCompressor";
 import { LineBreaker } from "./line/LineBreaker";
 import { MeasurePass } from "./measure/MeasurePass";
 import { MixSpacing } from "./measure/MixSpacing";
+import { columnCount } from "./page/Columns";
 import { layoutSections, usesPageLayout } from "./page/SectionLayout";
 import { Paginator } from "./page/Paginator";
 import { TableLayouter } from "./table/TableLayouter";
@@ -36,11 +37,12 @@ export class StoryLayout {
   layout(document: Document, constraints: LayoutConstraints): Line[] {
     constraints = this.withDocumentSettings(document, constraints);
     this.measure.run(document, constraints.measurer, constraints.characterSpacingControl, constraints.balanceSpaceWidth);
+    applyCharacterGrid(document);
     this.mix.apply(document, constraints.measurer);
     if (usesPageLayout(document, constraints)) {
       const wrappedSections = new Set<number>();
-      const lines = layoutSections(document, constraints, constraints.pageSetup!, (view, c) => {
-        const laid = this.layoutRange(view, c);
+      const lines = layoutSections(document, constraints, constraints.pageSetup!, (view, c, widths) => {
+        const laid = this.layoutRange(view, c, widths);
         // 连续节可能共用版心，整组按同一绕排约束处理。独立分页的其他节仍可局部编辑。
         if (view.anchors.some(a => a.wrap !== "none") || view.paragraphs.each(n => n.data.isTable && n.data.hasAnchor)) {
           view.paragraphs.each(n => { wrappedSections.add(n.data.sectionIndex); });
@@ -56,7 +58,7 @@ export class StoryLayout {
     return this.layoutRange(document, constraints);
   }
 
-  private layoutRange(document: Document, constraints: LayoutConstraints): Line[] {
+  private layoutRange(document: Document, constraints: LayoutConstraints, widths?: readonly number[]): Line[] {
     const range = constraints.wordRange;
     const tokens = range ? this.tokens.buildWhile(range.start, node => node !== range.end) : this.tokens.build(document.words.head);
     for (const token of tokens) {
@@ -66,7 +68,7 @@ export class StoryLayout {
     }
 
     this.configureBreaker(constraints);
-    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, punctuationMode(document, constraints.characterSpacingControl), constraints.measurer), constraints);
+    return this.place(document, this.breaker.break(tokens, constraints.contentWidth, punctuationMode(document, constraints.characterSpacingControl), constraints.measurer, widths), constraints);
   }
 
   reflow(
@@ -82,7 +84,7 @@ export class StoryLayout {
     const edited = unique.length === 1 && unique[0] === textAnchor?.data.paragraph ? unique[0] : undefined;
     let updated: Line[] | undefined;
     const geometry = previous && StoryLayout.unwrappedLayouts.get(previous);
-    if (edited && textAnchor && previous && geometry && !geometry.wrappedSections?.has(edited.sectionIndex) &&
+    if (edited && columnCount(document.sections[edited.sectionIndex]?.columns) === 1 && textAnchor && previous && geometry && !geometry.wrappedSections?.has(edited.sectionIndex) &&
       geometry.contentWidth === constraints.contentWidth && geometry.contentHeight === constraints.contentHeight &&
       geometry.leftMargin === constraints.leftMargin && geometry.pageWidth === constraints.pageWidth &&
       this.sameTextSettings(geometry, constraints) &&
@@ -154,6 +156,7 @@ export class StoryLayout {
     }
     this.measure.runWords(words, constraints.measurer, constraints.characterSpacingControl,
       document.fitDocxCellPunctuation, constraints.balanceSpaceWidth);
+    applyCharacterGrid(document, words);
     this.mix.applyWords(words, constraints.measurer);
     const tokens = this.tokens.buildWhile(first, (node) => node.data.paragraph === paragraph);
     this.configureBreaker(constraints);

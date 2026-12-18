@@ -24,6 +24,8 @@ export class TableBorderResolve {
 
   dash(border?: TableBorder): number[] {
     const type = border?.type;
+    if (type === "dotDash") return [3, 2, 1, 2];
+    if (type === "dotDotDash") return [3, 2, 1, 2, 1, 2];
     if (type === "dashed") {
       return [3, 2];
     }

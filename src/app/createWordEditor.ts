@@ -1,5 +1,10 @@
+import { localPicker, matchingFormat, OriginalFile, type LocalHandle } from "./OriginalFile";
+import { WebDrafts } from "./WebDrafts";
+import { WebSave } from "./WebSave";
 import { PICTURE_ACCEPT } from "../io/ImageFormat";
 import { currentLocale, setLocale, t, type Locale } from "../ui/locale.js";
+import { docSaveWarnings } from "../io/doc/DocSaveWarnings";
+import { DocWriter } from "../io/doc/DocWriter";
 import { DocReader } from "../io/doc/DocReader";
 import { DocxReader } from "../io/docx/reader/DocxReader";
 import { Ribbon } from "../ui/ribbon/Ribbon";
@@ -10,13 +15,20 @@ import { documentStats } from "../edit/DocumentStats";
 import type { Drawing } from "../model/inline/Drawing";
 
 export type WordLocale = Locale;
+export type WordFileFormat = "doc" | "docx";
 
 export interface WordEditorOptions {
   locale?: WordLocale;
   topBar?: WordTopBarOptions;
+  /** Keep the editor in viewing mode until the host calls setReadOnly(false). */
+  readOnly?: boolean;
+  /** Override the format used by Save, keyboard shortcuts and exportFile() without an argument. */
+  defaultSaveFormat?: WordFileFormat;
   onChange?: () => void;
   onSave?: (file: File) => void | Promise<void>;
   onLocaleChange?: (locale: WordLocale) => void;
+  /** Called for known losses when exporting an edited DOC, including via exportFile. */
+  onExportWarnings?: (warnings: readonly string[]) => void;
   onImportWarnings?: (warnings: readonly string[]) => void;
   onError?: (error: unknown) => void;
 }
@@ -24,13 +36,19 @@ export interface WordEditorOptions {
 export interface WordEditor {
   open(file: File): Promise<void>;
   newDocument(): void;
-  exportFile(): Promise<File>;
+  /** Localized risk categories for the next DOC export. An untouched DOC returns an empty list. */
+  getDocSaveWarnings(): readonly string[];
+  /** Uses defaultSaveFormat or the detected source format. New documents otherwise use DOCX. */
+  exportFile(format?: WordFileFormat): Promise<File>;
   setLocale(locale: WordLocale): void;
+  setReadOnly(active: boolean): void;
+  isReadOnly(): boolean;
   setTopBar(options: WordTopBarOptions): void;
   destroy(): void;
 }
 
 interface SiteOptions {
+  startInView?: boolean;
   aboutUrl: (locale: WordLocale) => string;
 }
 
@@ -99,17 +117,30 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
   let replaceImageTarget: Drawing | undefined;
   let statusBar = new StatusBar(statusHost, workspace, site?.aboutUrl(currentLocale()) ?? null);
   let caption: string | undefined;
+  let sourceFormat: WordFileFormat = "docx";
+  let originalFile: OriginalFile | undefined;
+  let sourceWarnings: readonly string[] = [];
+  const picker = site ? localPicker() : undefined;
+  let originalDoc: { bytes: ArrayBuffer; trackRevisions: boolean } | undefined;
   let renderOpenFeedback = () => "";
   let openRequest = 0;
   let saving = false;
   let changeQueued = false;
+  let readOnlyLocked = false;
+
+  const webSave = site ? new WebSave(app,
+    () => workspace.history.position + "/" + workspace.trackingRevisions(), signal) : undefined;
 
   const ribbon = new Ribbon(ribbonHost, {
+    setBrowsing: (active) => {
+      if (!readOnlyLocked) setBrowsing(active, true);
+    },
     changeLocale,
     showDemos: !!site,
     topBar: options.topBar,
     references: workspace,
     view: workspace,
+    pageLayout: workspace,
     applyFormat: (action) => workspace.applyFormat(action),
     applyCase: (mode) => workspace.applyCase(mode),
     applyEnclosed: (action) => workspace.applyEnclosed(action),
@@ -129,9 +160,13 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     redo: () => {
       workspace.history.redo();
     },
-    newBlank: () => newDocument(true),
-    openFile: () => fileInput.click(),
-    saveFile: () => { void saveFile(); },
+    newBlank: () => {
+      if (!webSave) newDocument(true);
+      else void replaceWithBlank();
+    },
+    openFile: () => { void chooseFile(); },
+    writeOriginal: picker ? () => { void writeOriginal(); } : undefined,
+    saveFile: (format) => { void saveFile(format); },
     insertTable: (rows, cols) => workspace.insertTable(rows, cols),
     insertCoverPage: (template) => workspace.insertCoverPage(template),
     removeCoverPage: () => workspace.removeCoverPage(),
@@ -193,7 +228,7 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     rejectRevision: () => workspace.rejectRevision(),
     toggleTitlePage: () => workspace.toggleTitlePage(),
     toggleEvenOdd: () => workspace.toggleEvenOdd(),
-    print: () => workspace.print(),
+    print: printDocument,
     cut: () => {
       void workspace.cut();
     },
@@ -224,8 +259,31 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
   const unsubscribeSave = workspace.onSave(() => { void saveFile(); });
   syncLanguage();
   workspace.newBlank(currentLocale(), !!site);
+  webSave?.reset(sourceFormat);
+  if (options.readOnly) setReadOnly(true);
+  else if (site?.startInView) setBrowsing(true);
+  const drafts = webSave ? new WebDrafts(app, {
+    name: () => documentCaption().replace(/\.docx?$/i, "") + "." + sourceFormat,
+    changed: () => webSave.changed,
+    snapshot: async () => {
+      const model = workspace.bodyDocument();
+      if (!model) throw new Error(t("没有可保存的文档"));
+      return sourceFormat === "doc" ? new DocWriter().write(model) : workspace.exportDocx();
+    },
+    restore: async (name, file) => {
+      try {
+        await openDocument(name, () => file.arrayBuffer(), true, true);
+      } catch (error) {
+        notifyOpenError(error, name);
+      }
+    },
+  }, signal) : undefined;
   const unsubscribeChange = workspace.onStatusChange((change) => {
-    if (change !== "content" || !options.onChange || changeQueued) return;
+    if (change !== "content") return;
+    // Commands notify the workspace before History finishes moving its cursor.
+    if (webSave) queueMicrotask(() => webSave.sync());
+    drafts?.queueChange();
+    if (!options.onChange || changeQueued) return;
     changeQueued = true;
     queueMicrotask(() => {
       changeQueued = false;
@@ -238,52 +296,206 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     if (signal.aborted) throw new DOMException("The OwlOffice Word editor has been destroyed.", "AbortError");
   }
 
+  function setBrowsing(active: boolean, focus = false): void {
+    if (active) replaceImageTarget = undefined;
+    ribbon.setReadOnly(active, readOnlyLocked);
+    workspace.setReadOnly(active, focus);
+  }
+
+  function setReadOnly(active: boolean): void {
+    assertMounted();
+    readOnlyLocked = active;
+    setBrowsing(active);
+  }
+
+  async function replaceWithBlank(): Promise<void> {
+    if (await webSave?.allowReplace(documentCaption(), workspace.viewState().readOnly, saveFile) && !signal.aborted) {
+      newDocument(true);
+    }
+  }
+
   function newDocument(focus = false): void {
     assertMounted();
     openRequest++;
     setOpenProgress();
     caption = undefined;
+    sourceFormat = "docx";
+    originalFile = undefined;
+    sourceWarnings = [];
+    originalDoc = undefined;
     showOpenFeedback();
+    drafts?.reset();
     workspace.newBlank(currentLocale(), focus);
+    webSave?.reset(sourceFormat);
   }
 
-  async function exportFile(): Promise<File> {
+  function getDocSaveWarnings(): readonly string[] {
     assertMounted();
-    const name = documentCaption().replace(/\.docx?$/i, "") + ".docx";
+    const model = workspace.bodyDocument();
+    return !model || originalBytes() ? [] : docSaveWarnings(model).map(label => t(label));
+  }
+
+  function originalBytes(): ArrayBuffer | undefined {
+    // Tracking is a document setting that can change outside the undo stack.
+    if (originalDoc && workspace.history.atStart() && originalDoc.trackRevisions === workspace.trackingRevisions()) {
+      return originalDoc.bytes;
+    }
+  }
+
+  function warningList(warnings: readonly string[]) {
+    return currentLocale() === "en" ? new Intl.ListFormat("en").format(warnings.map(label => t(label))) : warnings.join("、");
+  }
+
+  async function exportFile(format: WordFileFormat = options.defaultSaveFormat ?? sourceFormat): Promise<File> {
+    assertMounted();
+    if (format !== "doc" && format !== "docx") throw new TypeError("Expected doc or docx");
+    const name = documentCaption().replace(/\.docx?$/i, "") + "." + format;
+    if (format === "doc") {
+      const model = workspace.bodyDocument();
+      if (!model) throw new Error(t("没有可保存的文档"));
+      // Keep unparsed streams and embedded objects intact on an unedited round trip.
+      const original = originalBytes();
+      const warnings = original ? [] : docSaveWarnings(model);
+      const data = original ?? new DocWriter().write(model);
+      if (warnings.length) {
+        showOpenFeedback(() => t("保存为 DOC 时，{warnings}可能丢失或简化。请保留原件。", { warnings: warningList(warnings) }));
+        options.onExportWarnings?.(warnings.map(label => t(label)));
+      } else if (!original) {
+        showOpenFeedback(() => t("DOC 仅保存已支持的内容。复杂格式和对象可能丢失，请保留原件。"));
+      }
+      return new File([data], name, { type: "application/msword" });
+    }
     const data = await workspace.exportDocx();
     assertMounted();
     return new File([data], name, { type: DOCX_MIME });
   }
 
-  async function saveFile(): Promise<void> {
-    if (saving || signal.aborted) return;
-    saving = true;
-    const request = openRequest;
+  async function chooseFile(): Promise<void> {
+    if (!picker) return fileInput.click();
+    let handle: LocalHandle;
     try {
-      const file = await exportFile();
-      if (request !== openRequest) return;
-      if (options.onSave) await options.onSave(file);
-      else download(file);
+      [handle] = await picker({
+        multiple: false,
+        types: [{ description: "Word", accept: {
+          "application/msword": [".doc"],
+          [DOCX_MIME]: [".docx"],
+        } }],
+      });
     } catch (error) {
-      if (!signal.aborted && request === openRequest) reportError(error, () => t("无法保存文档。{detail}", {
-        detail: errorDetail(error),
+      if (!signal.aborted && !(error instanceof DOMException && error.name === "AbortError")) fileInput.click();
+      return;
+    }
+    if (!handle || signal.aborted) return;
+    let name = t("未命名文档");
+    try {
+      const file = await handle.getFile();
+      name = file.name;
+      await openDocument(name, () => file.arrayBuffer(), true, false, handle);
+    } catch (error) {
+      notifyOpenError(error, name);
+    }
+  }
+
+  async function writeOriginal(): Promise<void> {
+    const source = originalFile;
+    if (!source || !webSave || webSave.prompting || saving || signal.aborted ||
+        !openProgress.hidden || workspace.viewState().readOnly) return;
+    const position = webSave.position();
+    if (position === source.position) {
+      showOpenFeedback(() => t("当前内容与上次打开或写回的版本相同，无需写回。"));
+      return;
+    }
+    const legacy = sourceFormat === "doc";
+    const warnings = legacy
+      ? [...new Set([...sourceWarnings.map(label => t(label)), ...getDocSaveWarnings()])]
+      : [];
+    if (warnings.length) {
+      showOpenFeedback(() => t("无法安全写回原文件，可能丢失{warnings}。请下载副本。", {
+        warnings: warningList(warnings),
       }));
+      return;
+    }
+    const current = () => !signal.aborted && source === originalFile && openProgress.hidden &&
+      !workspace.viewState().readOnly && position === webSave.position();
+    saving = true;
+    try {
+      if (!await webSave.confirmOverwrite(documentCaption()) || !current()) return;
+      webSave.begin(sourceFormat);
+      await source.replace(position, legacy, () => exportFile(sourceFormat), current);
+      if (!signal.aborted && source === originalFile) {
+        webSave.written(position);
+        showOpenFeedback();
+      }
+    } catch (error) {
+      if (!signal.aborted && source === originalFile) {
+        webSave.failed();
+        reportError(error, () => t("写回失败。{detail} 可使用保存按钮下载副本。", { detail: errorDetail(error) }));
+      }
     } finally {
       saving = false;
+      webSave.finish();
+    }
+  }
+
+  async function saveFile(format = options.defaultSaveFormat ?? sourceFormat): Promise<boolean> {
+    if (workspace.viewState().readOnly || saving || signal.aborted || webSave?.prompting) return false;
+    saving = true;
+    const request = openRequest;
+    const position = webSave?.position();
+    const current = () => request === openRequest && !signal.aborted && !workspace.viewState().readOnly;
+    try {
+      if (webSave && format === "doc") {
+        const warnings = getDocSaveWarnings();
+        if (warnings.length) {
+          const choice = await webSave.confirmLoss(warnings);
+          if (choice === "cancel" || !current() || position !== webSave.position()) return false;
+          if (choice === "docx") format = "docx";
+        }
+      }
+      webSave?.begin(format);
+      const file = await exportFile(format);
+      if (!current()) return false;
+      if (options.onSave) await options.onSave(file);
+      else download(file);
+      if (current() && position !== undefined) webSave?.downloaded(position);
+      return true;
+    } catch (error) {
+      if (!signal.aborted && request === openRequest) {
+        webSave?.failed();
+        reportError(error, () => t("无法保存文档。{detail}", { detail: errorDetail(error) }));
+      }
+      return false;
+    } finally {
+      saving = false;
+      webSave?.finish();
     }
   }
 
   const shortcutTarget = site ? window : app;
   shortcutTarget.addEventListener("keydown", (event) => {
-    if (!(event instanceof KeyboardEvent) || event.defaultPrevented || event.isComposing ||
-        !(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (!(event instanceof KeyboardEvent) || event.defaultPrevented || event.isComposing) return;
+    if (webSave?.prompting || app.querySelector(".ho-word-draft-dialog[open], .ho-word-layout-dialog[open]")) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") event.preventDefault();
+      return;
+    }
+    if (event.key === "Escape" && workspace.viewState().readOnly && !app.querySelector("dialog[open]")) {
+      if (event.target instanceof Element && event.target.closest(".ho-word-navigation")) {
+        event.preventDefault();
+        workspace.setNavigationOpen(false);
+      } else if (!readOnlyLocked) {
+        event.preventDefault();
+        setBrowsing(false, true);
+      }
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (!["s", "f", "h", "p", "0"].includes(key)) return;
     event.preventDefault();
     if (key === "s") void saveFile();
     else if (key === "f") ribbon.openFind();
     else if (key === "h") ribbon.openFind(true);
-    else if (key === "p") void workspace.print();
+    else if (key === "p") void printDocument();
     else workspace.setZoom(1);
   }, { signal });
 
@@ -312,8 +524,11 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     }
   }, { signal });
 
-  async function openDocument(name: string, read: () => Promise<ArrayBuffer>, focus = false): Promise<void> {
+  async function openDocument(name: string, read: () => Promise<ArrayBuffer>, focus = false, restored = false, handle?: LocalHandle): Promise<void> {
     assertMounted();
+    if (webSave && !await webSave.allowReplace(documentCaption(), workspace.viewState().readOnly, saveFile)) return;
+    assertMounted();
+    const previous = webSave?.position();
     const request = ++openRequest;
     const checkRequest = () => {
       assertMounted();
@@ -327,14 +542,26 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
       const legacy = DocReader.matches(data) ? await new DocReader().read(data) : undefined;
       const parsed = legacy?.document ?? await new DocxReader().read(data);
       checkRequest();
+      // A slow file read must not replace changes made while it was pending.
+      if (webSave && previous !== webSave.position()) {
+        showOpenFeedback(() => t("文档已修改，请重新打开目标文件。"));
+        return;
+      }
       parsed.fileName = name;
       workspace.load(parsed, currentLocale(), focus);
+      sourceFormat = legacy ? "doc" : "docx";
+      originalDoc = legacy ? { bytes: data, trackRevisions: parsed.trackRevisions } : undefined;
       caption = name;
       ribbon.sync();
+      drafts?.reset();
+      originalFile = handle && webSave && matchingFormat(name, !!legacy)
+        ? new OriginalFile(handle, data, webSave.position()) : undefined;
+      webSave?.reset(sourceFormat, restored, !!originalFile);
       const warnings = legacy?.warnings;
+      sourceWarnings = warnings ?? [];
       if (warnings?.length) {
         showOpenFeedback(() => t("已导入旧版 Word 文档。{warnings}可能不完整。", {
-          warnings: currentLocale() === "en" ? new Intl.ListFormat("en").format(warnings.map((warning) => t(warning))) : warnings.join("、"),
+          warnings: warningList(warnings),
         }));
         options.onImportWarnings?.(warnings);
       }
@@ -343,6 +570,14 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
       throw error;
     } finally {
       if (request === openRequest && !signal.aborted) setOpenProgress();
+    }
+  }
+
+  async function printDocument(): Promise<void> {
+    try {
+      await workspace.print();
+    } catch (error) {
+      if (!signal.aborted) reportError(error, () => t("无法创建打印预览。") + " " + errorDetail(error));
     }
   }
 
@@ -376,6 +611,8 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     statusBar.dispose();
     statusBar = new StatusBar(statusHost, workspace, site?.aboutUrl(locale) ?? null);
     workspace.refreshLocale();
+    webSave?.sync();
+    drafts?.sync();
     options.onLocaleChange?.(locale);
   }
 
@@ -400,7 +637,10 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     notifyOpenError,
     newDocument: () => newDocument(),
     exportFile,
+    getDocSaveWarnings,
     setLocale: changeLocale,
+    setReadOnly,
+    isReadOnly: () => workspace.viewState().readOnly,
     setTopBar: (visibility: WordTopBarOptions) => {
       assertMounted();
       ribbon.setTopBar(visibility);
@@ -408,6 +648,8 @@ export function mountWordEditor(container: HTMLElement, options: WordEditorOptio
     destroy: () => {
       if (signal.aborted) return;
       lifecycle.abort();
+      originalFile = undefined;
+      originalDoc = undefined;
       observer?.disconnect();
       unsubscribeChange();
       unsubscribeSave();

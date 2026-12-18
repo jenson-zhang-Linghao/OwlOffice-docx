@@ -10,6 +10,7 @@ export function viewMarkup(): string {
     <div class="ho-word-ribbon-page ho-word-view-page" data-page="view" hidden>
       <section class="ho-word-group" role="group" aria-label="${t("视图")}">
         <div class="ho-word-group-body">
+          ${button("read", t("浏览模式"), RibbonIcons.eyeOpen)}
           ${button("headings", t("大纲"), RibbonIcons.wordCount)}
           ${button("focus", t("专注"), RibbonIcons.selectionPane, true)}
         </div>

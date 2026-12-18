@@ -1,4 +1,5 @@
 import type { CharacterSpacingControl, Document } from "../../model/document/Document";
+import { flagOff } from "../../model/style/ParagraphAttrs";
 import { isClosePunChar, isFullPunChar, isOpenPunChar } from "../classify/CharClass";
 import { FULL_PUN_RATIO_HARD, FULL_PUN_RATIO_SOFT } from "../LayoutConstants";
 import { fontSizeOf, glyphSizeOf } from "../measure/FontSpec";
@@ -71,6 +72,15 @@ export class PunctCompressor {
         available += remaining;
         used += consumed;
         limit = Math.max(limit, glyphSizeOf(word.getStyle()) / 2);
+      }
+    }
+    // 段尾只剩一个汉字（可带尾标点）时，最多借一个字位，仍受实际留白限制。
+    if (body && first.kind === "cjk" && pending.length === 1 && marks.length > 1) {
+      const tail = first.start.next;
+      const hanging = tail && isClosePunChar(tail.data.char) && tail.next?.data.isEnterChar() &&
+        !flagOff(line.paragraph?.attrs.overflowPunct) && !line.overflowPun;
+      if (tail?.data.isEnterChar() || hanging) {
+        limit = Math.max(limit, glyphSizeOf(first.start.data.getStyle()));
       }
     }
     if (need > Math.min(available, limit + adjacent - used) || available <= 0) {

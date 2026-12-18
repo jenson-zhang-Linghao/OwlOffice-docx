@@ -1,6 +1,6 @@
 import { PageFlow } from "./PageFlow";
 import type { Table } from "../../model/table/Table";
-import { cellContentOrigin, cellDocumentHeight, cellInsets, cellLineBand, headerRowCount } from "../table/TableMetrics";
+import { canRepeatHeader, cellContentOrigin, cellDocumentHeight, cellInsets, cellLineBand, headerRowCount } from "../table/TableMetrics";
 
 export interface TablePageSlice {
   from: number;
@@ -19,7 +19,9 @@ const CUT_BORDER_SPACE = 1;
 export function paginateTableRows(table: Table, startY: number, pageHeight: number, firstPage?: number, pages = new PageFlow(Math.max(1, pageHeight))): { slices: TablePageSlice[]; y: number } {
   const heights = table.rowHeights;
   const offsets = rowOffsets(heights);
-  const headerCount = headerRowCount(table);
+  // A vertical merge across the header boundary cannot be drawn twice safely.
+  const marked = headerRowCount(table);
+  const headerCount = canRepeatHeader(table, marked) ? marked : 0;
   const headerHeight = offsets[headerCount] ?? 0;
   const slices: TablePageSlice[] = [];
   const splitTextRows = !table.anchorType;
@@ -40,11 +42,20 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
       continue;
     }
     const atTop = room >= page - EPS;
+    // Keep the initial header group with at least one body line. A short
+    // remainder at the foot of a page must not become a header-only slice.
+    if (!atTop && source === 0 && headerCount > 0 && headerCount < heights.length &&
+        headerHeight < page - EPS && offsets[headerCount + 1] > room + EPS &&
+        (room <= headerHeight + EPS || !splitTextRows || table.rows[headerCount].keepOnPage ||
+          !canSplitBefore(textBands(), headerHeight, room))) {
+      y += room;
+      continue;
+    }
     const header = row >= headerCount && headerHeight > EPS && headerHeight < page - EPS ? headerHeight : 0;
     const prefix = atTop ? header : 0;
     const rowLeft = offsets[row + 1] - source;
     const clipTop = source - offsets[row];
-    if (clipTop <= EPS && !atTop && rowLeft <= page - header + EPS && rowLeft > room + EPS
+    if (clipTop <= EPS && !atTop && (table.rows[row]?.keepOnPage || rowLeft <= page - header + EPS) && rowLeft > room + EPS
       && (!splitTextRows || table.rows[row]?.keepOnPage || !canSplitBefore(textBands(), source, source + room))) {
       y += room;
       continue;
@@ -57,7 +68,12 @@ export function paginateTableRows(table: Table, startY: number, pageHeight: numb
     }
     const splitNext = splitTextRows && next < heights.length && !table.rows[next]?.keepOnPage
       && canSplitBefore(textBands(), offsets[next], limit);
-    const ideal = splitNext && limit - source > CUT_BORDER_SPACE + EPS ? limit - CUT_BORDER_SPACE
+    // At the top of a fresh page an oversized first body row has to split.
+    // Keep the header and the first slice in one box, even for a nonbreaking row.
+    const oversizedFirst = atTop && source === 0 && headerCount > 0 && next === headerCount
+      && headerHeight < room - EPS && table.rows[next]?.keepOnPage;
+    const ideal = oversizedFirst ? limit
+      : splitNext && limit - source > CUT_BORDER_SPACE + EPS ? limit - CUT_BORDER_SPACE
       : next > row ? Math.min(offsets[next], limit) : Math.min(offsets[row + 1], limit);
     if (ideal <= source + EPS) {
       y += room;

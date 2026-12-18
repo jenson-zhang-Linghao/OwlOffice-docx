@@ -102,6 +102,7 @@ export interface TextMenuState {
 }
 
 export interface ContextMenuState {
+  readOnly?: boolean;
   canEdit: boolean;
   table?: TableMenuState;
   text?: TextMenuState;

@@ -25,7 +25,7 @@ export class RunSerializer {
     }
     const rPr = this.properties(block.style, block.asianLayout);
     const text = block.revision?.kind === "del" ? this.deleted(block.text) : this.text(block.text);
-    const br = block.charType === "page" ? `<w:br w:type="page"/>` : "";
+    const br = block.charType === "page" || block.charType === "column" ? `<w:br w:type="${block.charType}"/>` : "";
     if (!text && !rPr && !br) {
       return "";
     }

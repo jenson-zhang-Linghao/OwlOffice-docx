@@ -24,10 +24,12 @@ describe("制表位", () => {
     const paragraph = new Paragraph(1);
     paragraph.attrs.tabs = [
       { posPx: 276, val: "center" },
-      { posPx: 553, val: "right" },
+      { posPx: 553, val: "right", leader: "dot" },
     ];
     line.paragraph = paragraph;
     new LinePositioner().place(line, 600);
+    expect(chars[1].tabLeader).toBeUndefined();
+    expect(chars[3].tabLeader).toBe("dot");
     expect(chars[2].left).toBeCloseTo(266, 0);
     expect(chars[4].left + chars[4].kernedWidth).toBeCloseTo(553, 0);
   });

@@ -44,6 +44,28 @@ function layout(doc: Document) {
 }
 
 describe("浮动对象与文字环绕", () => {
+  it("文字定位表格跟随前段底边，禁止重叠时第二张表避开第一张", () => {
+    const doc = new Document();
+    const title = paragraph(doc, "标题");
+    for (let i = 0; i < 2; i++) {
+      const table = new Table();
+      table.anchorType = "relative";
+      table.anchorSet = { leftAlign: "left", topFrom: "text", allowOverlap: false, distRight: 8 };
+      table.columns = [Object.assign(new TableColumn(), { width: 80 })];
+      const cell = new TableCell(new Document());
+      paragraph(cell.document, "表格");
+      table.rows = [Object.assign(new TableRow(), { cells: [cell], heightRule: "exact", height: 30 })];
+      doc.addParagraph(Object.assign(new Paragraph(doc.nextParagraphId()), { isTable: true, hasAnchor: true, table }));
+    }
+    const body = paragraph(doc, "正文".repeat(30));
+    const lines = layout(doc);
+    const pieces = lines.filter(l => l.type === "table");
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0].top).toBeCloseTo(title.lines[0].height);
+    expect(pieces[1].top).toBeGreaterThanOrEqual(pieces[0].top + pieces[0].height);
+    expect(body.lines[0].leftBlankWidth).toBe(88);
+  });
+
   it("远处的浮动图不改变普通正文行宽", () => {
     const doc = new Document();
     const text = paragraph(doc, "甲".repeat(35));

@@ -109,11 +109,19 @@ export class TableBorderPainter {
     const snap = (value: number) => (Math.round(width) % 2 === 1 ? Math.floor(value) + 0.5 : value);
     draw.save();
     draw.ctx.lineCap = "butt";
-    draw.setStroke(this.resolve.color(border), width);
+    const count = border?.type === "double" ? 2 : border?.type === "triple" ? 3 : 1;
+    const stroke = width / (2 * count - 1);
+    draw.setStroke(this.resolve.color(border), stroke);
     draw.setLineDash(this.resolve.dash(border));
     draw.beginPath();
-    draw.moveTo(snap(x1), snap(y1));
-    draw.lineTo(snap(x2), snap(y2));
+    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+    for (let i = 0; i < count; i++) {
+      const offset = (2 * i - count + 1) * stroke;
+      const dx = (y1 - y2) * offset / length;
+      const dy = (x2 - x1) * offset / length;
+      draw.moveTo(snap(x1) + dx, snap(y1) + dy);
+      draw.lineTo(snap(x2) + dx, snap(y2) + dy);
+    }
     draw.stroke();
     draw.restore();
   }

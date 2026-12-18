@@ -12,7 +12,7 @@ import type { LayoutConstraints } from "../LayoutConstraints";
 import { MixSpacing } from "../measure/MixSpacing";
 import { LineMetrics } from "../line/LineMetrics";
 import { LinePositioner } from "../line/LinePositioner";
-import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
+import { LayoutToken, gluedLastIndex, gluedWidth, keepClosingMark } from "../token/LayoutToken";
 import { TokenBuilder } from "../token/TokenBuilder";
 import { PageFlow } from "../page/PageFlow";
 import { tableOffset } from "../table/TableMetrics";
@@ -204,9 +204,11 @@ export class WrapFlow {
           }
         }
         bandH = Math.max(...band.map((line) => line.height));
+        // Paragraph spacing consumes page height but has no ink to wrap.
+        const inkHeight = Math.max(...band.map(line => line.height - line.afterHeight));
         if (bandH <= probe + 0.01 || (
           this.fitY(lineY, bandH, pageH, boxes) === lineY &&
-          sameSegments(segments, this.segmentsAt(lineY, bandH, bounds, contentWidth, boxes))
+          sameSegments(segments, this.segmentsAt(lineY, inkHeight, bounds, contentWidth, boxes))
         )) {
           break;
         }
@@ -395,13 +397,13 @@ export class WrapFlow {
         ended = true;
         break;
       }
-      const keepClosing = fitInLine && kinsoku && (!canHang || !tokens[cursor + 1]?.canOverflow);
+      const keepClosing = kinsoku && (!canHang || (fitInLine && keepClosingMark(tokens, cursor, roomOf())));
       const last = gluedLastIndex(tokens, cursor, keepClosing);
       const need = gluedWidth(tokens, cursor, last, this.punctuation === "body");
       if (line.length > 0 && need > roomOf() + 0.01) {
         const short = need - roomOf();
         // 轮廓变化可能触发重试，临时压缩不能改变源 token 的宽度。
-        const pending = fitInLine ? tokens.slice(cursor, last + 1).map(item => {
+        const pending = fitInLine || last > cursor ? tokens.slice(cursor, last + 1).map(item => {
           this.rememberWidths(item, wordWidths);
           return Object.assign(new LayoutToken(item.start), item);
         }) : undefined;
@@ -477,7 +479,7 @@ export class WrapFlow {
       return y;
     }
     line.top = y;
-    line.height = this.pages.breakAdvance(y, lines.at(-1)?.type === "page");
+    line.height = this.pages.breakAdvance(y, lines.at(-1)?.type === "page", line.startNode?.data.block?.charType === "column");
     line.fullHeight = line.height;
     lines.push(line);
     return y + line.height;
@@ -542,8 +544,8 @@ export class WrapFlow {
     const token = tokens[index];
     const paragraph = token.start.data.paragraph;
     const attrs = paragraph?.attrs;
-    if (flagOn(attrs?.pageBreakBefore) && y > 0 && !this.pages.atTop(y)) {
-      y = this.pages.next(y);
+    if (flagOn(attrs?.pageBreakBefore) && y > 0) {
+      y = this.pages.nextPaper(y);
     }
     // 随段落移动的环绕图片在页尾放不下时，先移动锚点，避免图片被页底截断。
     for (const block of paragraph?.blocks ?? []) {

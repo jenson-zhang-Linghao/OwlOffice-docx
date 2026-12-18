@@ -10,10 +10,11 @@ export function paintShape(draw: Draw, drawing: Drawing, x: number, y: number): 
   const width = Math.max(drawing.width, 1);
   const height = Math.max(drawing.height, 1);
   if (shape.preset === "line") {
+    if (!shape.line && shape.lineWidth === 0) return;
     draw.setStroke(shape.line || "#1F4E79", shape.lineWidth || 1.5);
     draw.beginPath();
-    draw.moveTo(x, y + height / 2);
-    draw.lineTo(x + width, y + height / 2);
+    draw.moveTo(x, y);
+    draw.lineTo(x + drawing.width, y + drawing.height);
     draw.stroke();
     return;
   }

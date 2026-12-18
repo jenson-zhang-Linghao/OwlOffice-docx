@@ -3,6 +3,7 @@ import type { ParagraphAttrs } from "../../model/style/ParagraphAttrs";
 import type { RunStyle } from "../../model/style/RunStyle";
 import { StyleSheet } from "../../model/style/StyleSheet";
 import { BinaryWord, DOC_TABLE, decodeText, readSprms, sliceBytes, type Sprm } from "./BinaryWord";
+import { readTabs } from "./DocTabs";
 import { binaryView } from "./CompoundFile";
 
 const PALETTE = [undefined, "000000", "0000FF", "00FFFF", "00FF00", "FF00FF", "FF0000", "FFFF00",
@@ -33,10 +34,18 @@ export function docStyleId(index: number): string {
   return `DocStyle${index}`;
 }
 
-export function paragraphProperties(properties: Sprm[]): ParagraphAttrs {
+export function paragraphProperties(properties: Sprm[], inheritedTabs?: ParagraphAttrs["tabs"]): ParagraphAttrs {
   const attrs: ParagraphAttrs = {};
   for (const { code, operand } of properties) {
     switch (code) {
+      case 0xc60d:
+      case 0xc615: {
+        const tabs = readTabs(operand, code === 0xc615, attrs.tabs, inheritedTabs);
+        if (tabs?.length) attrs.tabs = tabs;
+        break;
+      }
+      case 0x4439: attrs.textAlignment = ["top", "center", "baseline", "bottom", "auto"][operand.getUint16(0, true)]; break;
+      case 0x246d: attrs.contextualSpacing = String(operand.getUint8(0)); break;
       case 0x2403:
       case 0x2461: attrs.textAlign = ["left", "center", "right", "both", "distribute", "distribute"][operand.getUint8(0)]; break;
       case 0x2405: attrs.keepLines = String(operand.getUint8(0)); break;
@@ -119,26 +128,44 @@ export class DocStyles {
       this.sheet.docDefaultRun.wEastAsia = this.fonts[info.getUint16(14, true)];
       this.sheet.docDefaultRun.wHAnsi = this.fonts[info.getUint16(16, true)];
     }
+    const pending = new Map<number, Uint8Array>();
     let offset = 2 + headerSize;
     for (let index = 0; index < styleCount; index++) {
       const size = view.getUint16(offset, true);
       offset += 2;
       const style = sliceBytes(bytes, offset, size);
       offset += size;
-      if (size >= baseSize + 4 && baseSize >= 6) this.addStyle(style, index, baseSize);
+      if (size >= baseSize + 4 && baseSize >= 6) pending.set(index, style);
+    }
+    // Base styles can follow their children in the file. Decode parents first so
+    // toggle operands and tab deletions are relative to the inherited values.
+    for (const index of pending.keys()) {
+      const chain: [number, Uint8Array][] = [];
+      let next = index;
+      while (pending.has(next)) {
+        const style = pending.get(next)!;
+        pending.delete(next);
+        chain.push([next, style]);
+        next = binaryView(style).getUint16(2, true) >>> 4;
+      }
+      for (const [id, style] of chain.reverse()) this.addStyle(style, id, baseSize);
     }
     if (this.sheet.get(docStyleId(0))) this.sheet.defaultParagraphStyleId = docStyleId(0);
   }
 
-  runProperties(properties: Sprm[], base: RunStyle): RunStyle {
+  runProperties(properties: Sprm[], base: RunStyle, definition = false): RunStyle {
     const styleIndex = property(properties, 0x4a30)?.getUint16(0, true);
     const styleId = styleIndex === undefined ? undefined : docStyleId(styleIndex);
     const characterStyle = styleId ? this.sheet.get(styleId) : undefined;
-    if (characterStyle?.type === "character") {
+    if (!definition && characterStyle?.type === "character") {
       base = { ...base, ...this.sheet.getResolved(characterStyle.styleId).runStyle, characterStyleId: characterStyle.styleId };
     }
-    const style = { ...base };
+    // Definitions contain only the differences from their parent. Runs also
+    // expose inherited values for layout. A 0x80 toggle inherits in both cases.
+    const style: RunStyle = definition ? {} : { ...base };
     for (const { code, operand } of properties) {
+      if (definition && (code === 0x0835 || code === 0x0836 || code === 0x0837 || code === 0x083a)
+          && operand.getUint8(0) === 0x80) continue;
       switch (code) {
         case 0x0835: style.bold = toggled(operand.getUint8(0), base.bold); break;
         case 0x0836: style.italic = toggled(operand.getUint8(0), base.italic); break;
@@ -189,19 +216,20 @@ export class DocStyles {
     const name = decodeText(sliceBytes(bytes, baseSize + 2, nameLength), 2);
     let at = baseSize + nameLength + 4;
     const count = view.getUint16(4, true) & 0xf;
+    const parent = this.sheet.getResolved(docStyleId(basedOn));
     let paragraphAttrs: ParagraphAttrs | undefined;
     let runStyle: RunStyle | undefined;
     for (let i = 0; i < count && i < (kind === 1 ? 2 : 1); i++) {
       const length = view.getUint16(at, true);
       const upx = sliceBytes(bytes, at + 2, length);
-      if (kind === 1 && i === 0) paragraphAttrs = paragraphProperties(readSprms(upx.subarray(2)));
-      else runStyle = this.runProperties(readSprms(upx), {});
+      if (kind === 1 && i === 0) paragraphAttrs = paragraphProperties(readSprms(upx.subarray(2)), parent.paragraphAttrs.tabs);
+      else runStyle = this.runProperties(readSprms(upx), parent.runStyle, true);
       at += 2 + length + (length % 2);
     }
     if (kind === 1 && builtin >= 1 && builtin <= 9) {
       paragraphAttrs = { ...paragraphAttrs, outlineLevel: paragraphAttrs?.outlineLevel ?? builtin };
     }
-    this.sheet.add({ styleId: docStyleId(index), name, type: kind === 1 ? "paragraph" : "character",
+    this.sheet.add({ styleId: docStyleId(index), docBuiltin: builtin, name, type: kind === 1 ? "paragraph" : "character",
       basedOn: basedOn === 0xfff ? undefined : docStyleId(basedOn), paragraphAttrs, runStyle });
   }
 }

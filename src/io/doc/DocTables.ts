@@ -1,39 +1,22 @@
 import { Document } from "../../model/document/Document";
 import { Block } from "../../model/block/Block";
 import { Paragraph } from "../../model/block/Paragraph";
-import { Table, TableCell, TableColumn, TableRow, wordCellInsets, type TableBorder, type TableBorders } from "../../model/table/Table";
+import { Table, TableCell, TableColumn, TableRow, type TableBorders } from "../../model/table/Table";
 import { twipToPx } from "../../shared/units";
 import type { Sprm } from "./BinaryWord";
 import { rangeIndex } from "./BinaryWord";
-import { byteProperty, colorRef, indexedColor, property } from "./DocStyles";
+import { cellSides, readBorders, readRowFormat } from "./DocTableFormat";
+import { byteProperty, property } from "./DocStyles";
 
 type CellAlignment = TableCell["vAlign"];
 const CELL_ALIGNMENT: CellAlignment[] = ["top", "center", "bottom"];
-const BORDER_SIDES = ["top", "left", "bottom", "right", "insideH", "insideV"] as const;
-const BORDER_TYPES: Record<number, string> = { 0: "nil", 1: "single", 2: "thick", 3: "double", 5: "hair", 6: "dotted", 7: "dashed", 8: "dotDash", 9: "dotDotDash", 10: "triple" };
 
-interface RowData {
+interface RowData extends ReturnType<typeof readRowFormat> {
   cells: Document[];
   properties: Sprm[];
   edges: number[];
   cellFlags: number[];
   cellBorders: (TableBorders | undefined)[];
-}
-
-function readBorders(view: DataView, offset: number, count: number, modern: boolean): TableBorders {
-  const size = modern ? 8 : 4;
-  const result: TableBorders = {};
-  for (let i = 0; i < count && offset + size <= view.byteLength; i++, offset += size) {
-    const format = offset + (modern ? 4 : 0);
-    const type = view.getUint8(format + 1);
-    const border: TableBorder = {
-      type: BORDER_TYPES[type] ?? (type === 255 ? "nil" : "single"),
-      size: String(view.getUint8(format)),
-      color: modern ? colorRef(view, offset) : indexedColor(view.getUint8(offset + 2)),
-    };
-    result[BORDER_SIDES[i]] = border;
-  }
-  return result;
 }
 
 export function createCellStory(parent: Document): Document {
@@ -85,7 +68,7 @@ function rowData(cells: Document[], properties: Sprm[]): RowData {
       }
     }
   }
-  return { cells, properties, edges, cellFlags, cellBorders };
+  return { cells, properties, edges, cellFlags, cellBorders, ...readRowFormat(properties, edges.length - 1, cellBorders) };
 }
 
 export class DocTable {
@@ -116,9 +99,40 @@ export class DocTable {
     if (this.cell || this.cells.length) this.endRow([]);
     if (!this.rows.length) return;
     const table = new Table();
-    table.layout = "fixed";
-    table.cellMargin = wordCellInsets();
+    // DOC stores margins per row. Use the most frequent value on each side
+    // as the table default so a custom header does not override the body.
+    table.cellMargin = { ...this.rows[0].defaults };
+    for (const side of cellSides) {
+      const frequencies = new Map<number, number>();
+      for (const { defaults } of this.rows) {
+        const value = defaults[side];
+        frequencies.set(value, (frequencies.get(value) ?? 0) + 1);
+      }
+      for (const [value, count] of frequencies) {
+        if (count > frequencies.get(table.cellMargin[side])!) table.cellMargin[side] = value;
+      }
+    }
     const firstProperties = this.rows[0].properties;
+    table.layout = byteProperty(firstProperties, 0x3615) === 1 ? "autofit" : "fixed";
+    const pc = byteProperty(firstProperties, 0x360d) ?? 0;
+    const x = property(firstProperties, 0x940e)?.getInt16(0, true) ?? 0;
+    const y = property(firstProperties, 0x940f)?.getInt16(0, true) ?? 0;
+    if (y !== 0 && (pc >> 6) !== 3 && ((pc >> 4) & 3) !== 3) {
+      const leftAlign = ["left", "center", "right", "inside", "outside"][-x / 4];
+      const topAlign = ["", "top", "center", "bottom", "inside", "outside"][-y / 4];
+      const gap = (code: number) => twipToPx(property(firstProperties, code)?.getUint16(0, true) ?? 0);
+      table.anchorType = "relative";
+      table.anchorSet = {
+        leftFrom: ["text", "margin", "page"][pc >> 6],
+        topFrom: ["margin", "page", "text"][(pc >> 4) & 3],
+        leftAlign, topAlign,
+        left: leftAlign ? undefined : twipToPx(x - 1),
+        top: topAlign ? undefined : twipToPx(y - 1),
+        distLeft: gap(0x9410), distTop: gap(0x9411), distRight: gap(0x941e), distBottom: gap(0x941f),
+        allowOverlap: byteProperty(firstProperties, 0x3465) !== 1,
+      };
+      this.paragraph.hasAnchor = true;
+    }
     const legacyAlignment = property(firstProperties, 0x5400);
     const alignment = property(firstProperties, 0x548a) ?? legacyAlignment;
     if (alignment && alignment.byteLength >= 2) {
@@ -151,12 +165,17 @@ export class DocTable {
     }
     for (const [rowIndex, data] of this.rows.entries()) {
       const row = new TableRow();
+      for (const side of cellSides) {
+        if (data.defaults[side] !== table.cellMargin[side]) (row.cellMargin ??= {})[side] = data.defaults[side];
+      }
       const nextMerges = new Map<string, TableCell>();
       const height = property(data.properties, 0x9407)?.getInt16(0, true) ?? 0;
       row.height = twipToPx(Math.abs(height));
       row.heightRule = height < 0 ? "exact" : height > 0 ? "atLeast" : "auto";
       row.header = byteProperty(data.properties, 0x3404) === 1;
-      row.keepOnPage = (byteProperty(data.properties, 0x3466) ?? byteProperty(data.properties, 0x3403)) === 1;
+      const cantSplit = byteProperty(data.properties, 0x3466);
+      row.keepOnPage = (cantSplit ?? byteProperty(data.properties, 0x3403)) === 1;
+      row.legacyKeepOnPageOnly = row.keepOnPage && cantSplit == null;
       for (const [index, story] of data.cells.entries()) {
         const start = rangeIndex(grid.length, (i) => grid[i], data.edges[index]);
         const end = rangeIndex(grid.length, (i) => grid[i], data.edges[index + 1]);
@@ -165,6 +184,8 @@ export class DocTable {
         const previous = merges.get(mergeKey);
         if (previous && (flags & 0x60) === 0x20 && !story.paragraphs.toArray().some((p) => p.isTable || p.getFullText() || p.blocks.some((b) => b.isDrawing))) {
           previous.rowSpan++;
+          const bottom = data.cellBorders[index]?.bottom;
+          if (bottom) (previous.borders ??= {}).bottom = bottom;
           nextMerges.set(mergeKey, previous);
           continue;
         }
@@ -175,6 +196,10 @@ export class DocTable {
         cell.colSpan = end - start;
         cell.vAlign = CELL_ALIGNMENT[(flags >>> 7) & 3];
         cell.borders = data.cellBorders[index];
+        cell.fill = data.fills[index];
+        cell.margin = data.margins[index];
+        cell.hideMark = data.hideMarks[index];
+        story.hideEndCellMark = !!cell.hideMark;
         if ((flags & 0x60) === 0x60) nextMerges.set(mergeKey, cell);
         row.cells.push(cell);
       }

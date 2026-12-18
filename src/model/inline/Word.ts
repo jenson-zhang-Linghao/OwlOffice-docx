@@ -16,6 +16,7 @@ export class Word {
   table?: Table;
   width = 0;
   kernedWidth = 0;
+  tabLeader?: string;
   inkOffsetX = 0;
   allowLinePunctuationCompression = true;
   punctuationFitRoom = 0;

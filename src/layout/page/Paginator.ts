@@ -22,7 +22,7 @@ export class Paginator {
       }
       if (line.type === "page") {
         line.top = y;
-        line.height = pages.breakAdvance(y, result.at(-1)?.type === "page");
+        line.height = pages.breakAdvance(y, result.at(-1)?.type === "page", line.startNode?.data.block?.charType === "column");
         line.fullHeight = line.height;
         result.push(line);
         y += line.height;
@@ -34,8 +34,8 @@ export class Paginator {
         continue;
       }
 
-      if (flagOn(line.paragraph?.attrs.pageBreakBefore) && line.isFirst && y > 0 && !this.pages.atTop(y)) {
-        skipToNextPage();
+      if (flagOn(line.paragraph?.attrs.pageBreakBefore) && line.isFirst && y > 0) {
+        y = pages.nextPaper(y);
       }
       if (flagOn(line.paragraph?.attrs.keepLines) && line.isFirst && !line.type) {
         const span = this.spanHeight(lines, index, this.suppressBefore(line, y));

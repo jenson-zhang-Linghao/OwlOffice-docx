@@ -41,6 +41,8 @@ export class Document {
   decimalSymbol?: string;
   balanceSpaceWidth?: boolean;
   characterSpacingControl?: CharacterSpacingControl;
+  /** Word's East Asian punctuation kerning is independent of character compression. */
+  kernPunctuation = false;
   /** 从 Word 导入的单元格使用专用字体回退，并限制行末标点悬挂。 */
   fitDocxCellPunctuation = false;
   hideEndCellMark = false;

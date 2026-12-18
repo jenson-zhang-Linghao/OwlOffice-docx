@@ -905,7 +905,7 @@ export class Mutator {
     };
   }
 
-  insertPageBreak(document: Document, story: StoryRef, pos: CaretPos): MutationPatch {
+  insertPageBreak(document: Document, story: StoryRef, pos: CaretPos, kind: "page" | "column" = "page"): MutationPatch {
     const original = pos;
     const caret = this.prepare(document, story, pos);
     const paragraph = caret.node?.data.paragraph;
@@ -913,7 +913,7 @@ export class Mutator {
       return this.emptyPatch(story, original);
     }
     const block = new Block();
-    block.charType = "page";
+    block.charType = kind;
     const word = new Word();
     word.kind = "page";
     word.block = block;
@@ -1014,7 +1014,7 @@ export class Mutator {
       }
       if (word.kind === "page") {
         const block = word.block ?? new Block();
-        block.charType = "page";
+        if (block.charType !== "column") block.charType = "page";
         block.text = "";
         word.block = block;
         if (!order.includes(block)) {
@@ -1192,7 +1192,7 @@ export class Mutator {
 
 function isAtomicBlock(block: Block): boolean {
   return (
-    block.charType === "page" ||
+    block.charType === "page" || block.charType === "column" ||
     block.drawing != null ||
     block.math != null ||
     block.mathXml != null ||

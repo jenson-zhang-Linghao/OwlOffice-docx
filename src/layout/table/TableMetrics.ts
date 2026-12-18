@@ -1,15 +1,8 @@
 import type { Document } from "../../model/document/Document";
 import type { Line } from "../../model/line/Line";
-import type { Table, TableCell, TableInsets, TableLength } from "../../model/table/Table";
-import { twipToPx } from "../../shared/units";
+import { DEFAULT_CELL_INSETS, type Table, type TableCell, type TableInsets, type TableLength } from "../../model/table/Table";
 
-/** 默认单元格内边距：左右 0.08 英寸（108 dxa），上下留 3pt（60 dxa）避免文字贴住边框。 */
-export const DEFAULT_CELL_INSETS: TableInsets = {
-  top: twipToPx(60),
-  right: twipToPx(108),
-  bottom: twipToPx(60),
-  left: twipToPx(108),
-};
+export { DEFAULT_CELL_INSETS };
 
 export function cellInsets(table: Table | undefined, cell: TableCell): TableInsets {
   const defaults = table?.cellMargin ?? DEFAULT_CELL_INSETS;
@@ -97,6 +90,11 @@ export function tableOffset(table: Table, contentWidth: number): number {
   return Math.max(0, indent);
 }
 
+export function canRepeatHeader(table: Table, count: number): boolean {
+  return count < table.rows.length && table.rows.slice(0, count)
+    .every((row) => row.cells.every((cell) => cell.rowIndex + cell.rowSpan <= count));
+}
+
 export function headerRowCount(table: Table): number {
   let count = 0;
   for (const row of table.rows) {
@@ -141,7 +139,7 @@ export function resolveColumnWidths(table: Table, contentWidth: number, sideMarg
     const each = (goal > 0 ? goal : contentWidth) / count;
     return Array.from({ length: count }, () => each);
   }
-  if (goal > 0 && Math.abs(goal - total) > 0.5) {
+  if (goal > 0 && Math.abs(goal - total) >= 1 / 30) {
     const scale = goal / total;
     return raw.map((width) => width * scale);
   }

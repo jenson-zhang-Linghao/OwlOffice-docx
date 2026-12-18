@@ -3,7 +3,9 @@ import { binaryView, CompoundFile } from "./CompoundFile";
 // The fc/lcb ordinals in FibRgFcLcb97 are shared by later versions of the FIB.
 export const DOC_TABLE = {
   styles: 1, sections: 6, headers: 11, characterPages: 12, paragraphPages: 13,
-  fonts: 15, settings: 31, pieces: 33, bodyShapes: 40, drawings: 50, listDefinitions: 73, listOverrides: 74,
+  fonts: 15, bookmarkNames: 21, bookmarkStarts: 22, bookmarkEnds: 23, settings: 31, pieces: 33, commentAuthors: 36, commentBookmarks: 37,
+  bodyShapes: 40, headerShapes: 41, commentStarts: 42, commentEnds: 43, drawings: 50,
+  revisionAuthors: 51, listDefinitions: 73, listOverrides: 74, commentDates: 112,
 } as const;
 
 const FILE_VERSIONS = new Set([0x00c1, 0x00d9, 0x0101, 0x010c, 0x0112]);
@@ -158,8 +160,11 @@ export class BinaryWord {
   readonly bodyLength: number;
   readonly footnoteLength: number;
   readonly headerLength: number;
-  readonly hasOtherStories: boolean;
+  readonly commentLength: number;
+  readonly endnoteLength: number;
+  readonly hasTextBoxes: boolean;
   readonly hasObjects: boolean;
+  readonly compound: CompoundFile;
   private readonly tableStream: Uint8Array;
   private readonly fib: DataView;
   private readonly pairs: number;
@@ -171,7 +176,7 @@ export class BinaryWord {
   private readonly paragraphCache = new Map<Uint8Array, { style: number; properties: Sprm[] }>();
 
   constructor(source: ArrayBuffer) {
-    const compound = new CompoundFile(source);
+    const compound = this.compound = new CompoundFile(source);
     if (compound.has("EncryptedPackage")) throw new Error("暂不支持打开加密的 Word 文件");
     const word = compound.read("WordDocument");
     if (!word) throw new Error("这个 OLE 文件不包含 Word 文档");
@@ -199,8 +204,8 @@ export class BinaryWord {
     const count = (i: number): number => this.fib.getInt32(longs + i * 4, true);
     const lengths = [3, 4, 5, 7, 8, 9, 10].map(count);
     if (lengths.some((length) => length < 0)) throw new Error(".doc 文本长度无效");
-    [this.bodyLength, this.footnoteLength, this.headerLength] = lengths;
-    this.hasOtherStories = this.footnoteLength !== 0 || lengths.slice(3).some(Boolean);
+    [this.bodyLength, this.footnoteLength, this.headerLength, this.commentLength, this.endnoteLength] = lengths;
+    this.hasTextBoxes = lengths.slice(5).some(Boolean);
     const total = lengths.reduce((sum, length) => sum + length, 0);
     const result = this.readPieces(total + (total !== this.bodyLength ? 1 : 0));
     this.pieces = result.pieces;

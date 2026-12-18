@@ -105,16 +105,19 @@ export class LineMetrics {
   }
 
   // 行内对象的尺寸已是实际绘制高度，不能再乘以字体的升降部系数。
-  private inlineHeight(paragraph: Paragraph | null, height: number): number {
+  private inlineHeight(paragraph: Paragraph | null, height: number, leading: number): number {
     const rule = paragraph?.attrs.lineRule;
     const pitch = (!rule || rule === "auto") && this.snapsToGrid(paragraph) ? this.pitch(paragraph) : 0;
-    return pitch ? Math.ceil(height / pitch - 1e-9) * pitch : height;
+    if (pitch) return Math.ceil(height / pitch - 1e-9) * pitch;
+    // Auto line spacing outside the document grid still reserves the surrounding
+    // text leading. The picture itself is never multiplied by the line spacing.
+    return height > 0 && (!rule || rule === "auto") ? height + Math.max(0, leading) : height;
   }
 
   estimateWordHeight(word: Word, before: number): number {
     const size = wordSize(word);
-    const image = word.kind === "drawing" ? this.inlineHeight(word.paragraph, word.drawing?.height ?? 0) : 0;
     const content = this.lineHeight(word.paragraph, size, naturalWordHeight(word, size));
+    const image = word.kind === "drawing" ? this.inlineHeight(word.paragraph, word.drawing?.height ?? 0, content - size) : 0;
     return word.paragraph?.attrs.lineRule === "exact" ? content + before : Math.max(content, image, size) + before;
   }
 
@@ -133,7 +136,7 @@ export class LineMetrics {
     const textHeight = maxSize || DEFAULT_FONT_SIZE;
     const glyphHeight = Math.max(textHeight, drawingHeight);
     const content = this.lineHeight(line.paragraph, textHeight, naturalHeight || undefined);
-    const box = line.paragraph?.attrs.lineRule === "exact" ? content : Math.max(content, glyphHeight, this.inlineHeight(line.paragraph, drawingHeight));
+    const box = line.paragraph?.attrs.lineRule === "exact" ? content : Math.max(content, glyphHeight, this.inlineHeight(line.paragraph, drawingHeight, content - textHeight));
     line.maxCharHeight = glyphHeight;
     line.contentOffsetY = this.contentOffset(box, glyphHeight, line.paragraph?.attrs.textAlignment);
     line.boxHeight = box;
@@ -251,7 +254,8 @@ function wordSize(word: Word): number {
 
 function naturalWordHeight(word: Word, size: number): number {
   const style = word.kind === "text" ? word.block?.style : undefined;
-  const family = style ? resolveFontFamily(style, word.intChar).toLowerCase() : "";
+  const drawingFont = word.kind === "drawing" ? word.block?.style.wEastAsia : undefined;
+  const family = (drawingFont ?? (style ? resolveFontFamily(style, word.intChar) : "")).toLowerCase();
   return size * (FONT_LINE_HEIGHT_RATIOS.get(family) ?? LINE_HEIGHT_RATIO);
 }
 

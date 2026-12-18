@@ -1,9 +1,10 @@
 import { Numbering, type NumberingLevel } from "../../model/style/Numbering";
+import type { ParagraphAttrs } from "../../model/style/ParagraphAttrs";
 import { BinaryWord, DOC_TABLE, decodeText, readSprms, sliceBytes } from "./BinaryWord";
 import { binaryView } from "./CompoundFile";
 import { DocStyles, paragraphProperties } from "./DocStyles";
 
-const FORMATS: Record<number, string> = {
+export const FORMATS: Record<number, string> = {
   0: "decimal", 1: "upperRoman", 2: "lowerRoman", 3: "upperLetter", 4: "lowerLetter", 5: "ordinal",
   6: "cardinalText", 7: "ordinalText", 8: "hex", 10: "ideographDigital", 11: "japaneseCounting",
   14: "decimalFullWidth", 18: "decimalEnclosedCircle", 22: "decimalZero", 23: "bullet",
@@ -12,6 +13,31 @@ const FORMATS: Record<number, string> = {
   33: "taiwaneseCounting", 35: "taiwaneseDigital", 37: "chineseCounting", 38: "chineseLegalSimplified",
   39: "chineseCountingThousand", 255: "none",
 };
+
+const indentGroups = [
+  ["leftTwip", "leftChars"],
+  ["rightTwip", "rightChars"],
+  ["firstLineTwip", "hangingTwip", "firstLineChars", "hangingChars"],
+] as const;
+
+/** List PAPX overrides the style, but only for indents defined on this level. */
+export function listParagraphBase(style: ParagraphAttrs, level: NumberingLevel, direct: ParagraphAttrs): ParagraphAttrs {
+  const base = { ...style };
+  for (const keys of indentGroups) {
+    if (!keys.some(key => level[key] != null)) continue;
+    // A paragraph may reset the character count to zero and still use the
+    // level's twips. A local length or nonzero character count replaces both.
+    // Keep the local unit explicit on export even when the value coincides
+    // with the fallback length stored alongside a character indent.
+    const local = keys.some(key => level[key] != null && direct[key] == null) &&
+      keys.some(key => key.endsWith("Twip") ? direct[key] != null : !!direct[key]);
+    for (const key of keys) {
+      if (!local && level[key] != null) base[key] = level[key];
+      else delete base[key];
+    }
+  }
+  return base;
+}
 
 function readLevel(bytes: Uint8Array, at: number, styles: DocStyles): { level: NumberingLevel; end: number } {
   const view = binaryView(sliceBytes(bytes, at, 28));

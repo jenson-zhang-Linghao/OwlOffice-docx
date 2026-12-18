@@ -16,6 +16,8 @@ export interface StyleDefinition {
   name?: string;
   type?: string;
   basedOn?: string;
+  /** Built-in style identifier (sti) of an imported binary DOC style. */
+  docBuiltin?: number;
   paragraphAttrs?: ParagraphAttrs;
   runStyle?: RunStyle;
   tableBorders?: TableBorders;

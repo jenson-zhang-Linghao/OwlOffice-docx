@@ -1,3 +1,4 @@
+import type { TableCell } from "../model/table/Table";
 import type { Draw } from "../render/canvas/Draw";
 import { ROTATE_HANDLE_OFFSET, ROTATE_HANDLE_RADIUS } from "../edit/PictureTransform";
 import { drawingRotationRadians } from "../model/graphic/DrawingTransform";
@@ -24,11 +25,10 @@ export class SelectionPainter {
       this.paintFlow(draw, selection, ctx);
       return;
     }
+    const cells = new Set<TableCell>();
     for (const range of selection.normalized()) {
       if (range.mode === "cell" && range.story.slot === "cell") {
-        for (const box of this.hit.cellBoxes(range.story.cell, ctx)) {
-          this.fillCell(draw, box);
-        }
+        cells.add(range.story.cell);
         continue;
       }
       if (range.collapsed()) {
@@ -36,6 +36,15 @@ export class SelectionPainter {
       }
       this.paintText(draw, range, ctx);
     }
+    this.paintCells(draw, cells, ctx);
+  }
+
+  private paintCells(draw: Draw, cells: Set<TableCell>, ctx: HitContext): void {
+    if (!cells.size) return;
+    // Walk the page slices once even when selecting a whole multipage table.
+    this.hit.visitCellBoxes(ctx, box => {
+      if (cells.has(box.cell)) this.fillCell(draw, box);
+    });
   }
 
   private paintFlow(draw: Draw, selection: Selection, ctx: HitContext): void {
@@ -48,20 +57,13 @@ export class SelectionPainter {
       return;
     }
     const cover = coverFlow(owner.document, owner.story, flow.anchor, flow.focus);
-    for (const cell of cover.fullCells) {
-      for (const box of this.hit.cellBoxes(cell, ctx)) {
-        this.fillCell(draw, box);
+    const cells = new Set(cover.fullCells);
+    for (const { table } of cover.tables) {
+      for (const row of table.rows) {
+        for (const cell of row.cells) cells.add(cell);
       }
     }
-    for (const table of cover.tables) {
-      for (const row of table.table.rows) {
-        for (const cell of row.cells) {
-          for (const box of this.hit.cellBoxes(cell, ctx)) {
-            this.fillCell(draw, box);
-          }
-        }
-      }
-    }
+    this.paintCells(draw, cells, ctx);
     for (const glyph of cover.glyphs) {
       this.paintNode(draw, glyph.node, glyph.story, ctx);
     }

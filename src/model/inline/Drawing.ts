@@ -1,3 +1,4 @@
+import type { RunStyle } from "../style/RunStyle";
 import type { GraphicShape } from "../graphic/Shape";
 import type { PictureAppearance } from "../graphic/PictureAppearance";
 
@@ -47,6 +48,10 @@ export class Drawing {
   url?: string;
   /** 写回用的原始字节。EMF、WMF、TIFF 画布上用的是抽出来的位图，这里仍保留原件。 */
   sourceUrl?: string;
+  /** DOC PICF uses thousandths of the goal size. Keep the factors for fractional-twip extents. */
+  docPictureScale?: { x: number; y: number };
+  /** Style of an optional nonprinting DOC picture prefix. */
+  docPicturePrefix?: RunStyle;
   /** 原始内嵌对象及其兼容性预览。画布仍按普通图片编辑。 */
   embeddedPicture?: EmbeddedPicture;
   position: "inline" | "anchor" = "inline";

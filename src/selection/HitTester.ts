@@ -561,7 +561,9 @@ export class HitTester {
       const boxes = this.cellBoxes(story.cell, ctx);
       const table = this.findTable(story.cell, ctx);
       const contentH = cellDocumentHeight(story.cell.document);
-      const box = boxes.find((item) => this.lineHitsSlice(item, line, table, contentH, advance)) ?? boxes[0];
+      const preferred = story.headerCopy && boxes[Math.min(story.headerCopy, boxes.length - 1)];
+      const visible = (item: TableCellBox) => this.lineHitsSlice(item, line, table, contentH, advance);
+      const box = preferred && visible(preferred) ? preferred : boxes.find(visible) ?? boxes[0];
       if (!box) {
         return null;
       }
@@ -617,16 +619,17 @@ export class HitTester {
 
   cellBoxes(cell: TableCell, ctx: HitContext): TableCellBox[] {
     const found: TableCellBox[] = [];
-    const visit = (box: TableCellBox) => {
-      if (box.cell === cell) found.push(box);
-    };
+    this.visitCellBoxes(ctx, box => { if (box.cell === cell) found.push(box); });
+    return found;
+  }
+
+  visitCellBoxes(ctx: HitContext, visit: (box: TableCellBox) => void): void {
     const band = this.activeBand(ctx);
     if (band) {
       this.walkTables(band.editor.lines, ctx, false, band.left, band.top, visit);
     } else if (ctx.body) {
       this.walkTables(ctx.body.lines, ctx, true, 0, 0, visit);
     }
-    return found;
   }
 
   findTable(cell: TableCell, ctx: HitContext): Table | undefined {
@@ -808,19 +811,25 @@ export class HitTester {
     originY: number,
     worldX: number,
     worldY: number,
+    parentCopy?: number,
   ): CaretPos | null {
+    const copies = new Map<Table, number>();
     for (const placed of this.tablePlacements(lines, ctx, paginate, originX, originY)) {
+      const table = placed.line.startNode?.data.table;
+      const repeated = placed.line.tableHeaderRows;
+      if (table && repeated) copies.set(table, (copies.get(table) ?? 0) + 1);
       for (const box of placed.boxes) {
         const rect = cellVisibleRect(box);
         if (rect.height <= 0 || !this.contains(worldX, worldY, rect.x, rect.y, rect.width, rect.height)) {
           continue;
         }
         const story: StoryRef = { slot: "cell", cell: box.cell };
+        const copy = table && box.cell.rowIndex < repeated ? copies.get(table) : parentCopy;
+        if (copy) story.headerCopy = copy;
         const inner = this.storyLines(story, ctx);
-        const table = placed.line.startNode?.data.table;
         const contentHeight = cellDocumentHeight(box.cell.document);
         const origin = cellFlowOrigin(table, box, contentHeight);
-        const nested = origin.vertical ? null : this.hitTableLines(inner, ctx, false, origin.x, origin.y, worldX, worldY);
+        const nested = origin.vertical ? null : this.hitTableLines(inner, ctx, false, origin.x, origin.y, worldX, worldY, copy);
         if (nested) {
           return nested;
         }

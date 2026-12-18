@@ -4,6 +4,8 @@ import type { Document } from "../document/Document";
 import { fieldValues, formatPageNumber, type FieldValues, type PageLabel } from "../document/PageLabel";
 import type { Line } from "../line/Line";
 import type { StyleSheet } from "../style/StyleSheet";
+import { formatLevelNumber } from "../style/OutlineLabel";
+import { outlineLevelOf } from "../toc/Toc";
 import { fieldArgs } from "./TextLink";
 
 export interface FieldView {
@@ -15,7 +17,7 @@ export interface FieldView {
 export function buildFieldView(document: Document, lines: Line[], labels: PageLabel[], pageHeight: number, now = new Date()): FieldView {
   const values = labels[0] ? fieldValues(labels[0]) : { PAGE: "1", NUMPAGES: "1", SECTIONPAGES: "1" };
   const paragraphs = collectParagraphs(document);
-  const seq = sequenceNumbers(paragraphs);
+  const seq = sequenceNumbers(paragraphs, document.styles);
   const bookmarkText = new Map<string, string>();
   const bookmarkPage = new Map<string, string>();
   for (const paragraph of paragraphs) {
@@ -33,8 +35,13 @@ export function buildFieldView(document: Document, lines: Line[], labels: PageLa
   const styleRef = styleReferences(paragraphs, document.styles);
   const text = new Map<Block, string>();
   for (const paragraph of paragraphs) {
-    for (const block of paragraph.blocks) {
-      if (!block.field || block.field === "HYPERLINK") {
+    for (const [index, block] of paragraph.blocks.entries()) {
+      if (!block.field || block.field === "HYPERLINK") continue;
+      // A formatted result may cover several runs. Keep each cached piece instead
+      // of painting the full resolved value on every run.
+      const next = paragraph.blocks[index + 1];
+      if (block.startsField === false || (next?.startsField === false && next.field === block.field)) {
+        text.set(block, block.text);
         continue;
       }
       const shown = resolveField(block, {
@@ -86,6 +93,7 @@ function resolveField(block: Block, env: FieldEnv): string | undefined {
     case "FILENAME":
       return env.fileName || block.text;
     case "REF":
+      if ([...parsed.switches.keys()].some(key => key !== "h" && key !== "*")) return block.text;
       return env.bookmarkText.get(parsed.args[0] ?? "") ?? block.text;
     case "PAGEREF":
       return env.bookmarkPage.get(parsed.args[0] ?? "") ?? block.text;
@@ -142,19 +150,39 @@ function formatDate(date: Date, picture: string | undefined, kind: string): stri
   });
 }
 
-function sequenceNumbers(paragraphs: Paragraph[]): Map<Block, string> {
+function sequenceNumbers(paragraphs: Paragraph[], styles: StyleSheet): Map<Block, string> {
+  const headings = new Map<number, Paragraph>();
+  const lastHeading = new Map<string, Paragraph>();
   const counts = new Map<string, number>();
   const result = new Map<Block, string>();
   for (const paragraph of paragraphs) {
+    const level = outlineLevelOf(paragraph, styles);
+    if (level) headings.set(level, paragraph);
     for (const block of paragraph.blocks) {
-      if (block.field !== "SEQ") {
+      if (block.field !== "SEQ" || block.startsField === false || block.revision?.kind === "del") continue;
+      const parsed = fieldArgs(block.fieldInstr ?? "");
+      const token = parsed.args[0]?.toLowerCase() ?? "";
+      const name = token === "图" ? "figure" : token === "表" ? "table" : token;
+      const heading = headings.get(Number(parsed.switches.get("s")));
+      if (heading && lastHeading.get(name) !== heading) {
+        counts.delete(name);
+        lastHeading.set(name, heading);
+      }
+      const reset = parsed.switches.get("r");
+      const previous = counts.get(name) ?? 0;
+      // Imported chapter sequences may skip numbers or include objects outside the
+      // text stream. Keep Word's cached values and continue from them for new fields.
+      if (parsed.switches.has("s") && block.text.trim() && !reset && !parsed.switches.has("c")) {
+        const saved = Number(block.text);
+        if (Number.isSafeInteger(saved)) counts.set(name, saved);
+        result.set(block, block.text);
         continue;
       }
-      const token = fieldArgs(block.fieldInstr ?? "").args[0]?.toLowerCase() ?? "";
-      const name = token === "图" ? "figure" : token === "表" ? "table" : token;
-      const next = (counts.get(name) ?? 0) + 1;
+      const next = reset && /^-?\d+$/.test(reset) ? Number(reset)
+        : parsed.switches.has("c") ? previous : previous + 1;
       counts.set(name, next);
-      result.set(block, String(next));
+      const format = parsed.switches.get("*")?.toLowerCase();
+      if (!format || format === "arabic" || format === "mergeformat") result.set(block, String(next));
     }
   }
   return result;
@@ -167,10 +195,18 @@ function styleReferences(paragraphs: Paragraph[], styles: StyleSheet): Map<Block
       if (block.field !== "STYLEREF") {
         continue;
       }
-      const wanted = fieldArgs(block.fieldInstr ?? "").args[0] ?? "";
+      const parsed = fieldArgs(block.fieldInstr ?? "");
+      const wanted = parsed.args[0] ?? "";
+      const numbered = parsed.switches.has("s") || parsed.switches.has("n");
       for (let cursor = index; cursor >= 0; cursor -= 1) {
         if (styleMatches(paragraphs[cursor], styles, wanted)) {
-          result.set(block, paragraphs[cursor].getFullText());
+          const target = paragraphs[cursor];
+          const serial = target.attrs.titleSerial;
+          const number = serial && (parsed.switches.has("s")
+            ? formatLevelNumber(serial.serial, serial.numFmt)
+            : serial.label.replace(/[.、\s]+$/, ""));
+          const value = numbered ? number : target.getFullText();
+          if (value) result.set(block, value);
           break;
         }
       }
@@ -184,6 +220,7 @@ function styleMatches(paragraph: Paragraph, styles: StyleSheet, wanted: string):
   if (!key) {
     return false;
   }
+  if (/^[1-9]$/.test(key)) return outlineLevelOf(paragraph, styles) === Number(key);
   const styleId = paragraph.attrs.styleId ?? "";
   const name = styleId ? (styles.get(styleId)?.name ?? "") : "";
   return styleId.toLowerCase() === key || name.toLowerCase() === key;

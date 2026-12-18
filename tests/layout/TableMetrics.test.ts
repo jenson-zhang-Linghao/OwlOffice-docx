@@ -160,6 +160,60 @@ describe("表格行高", () => {
 });
 
 describe("表格标题行跨页", () => {
+  it("禁止断行的超高行从新页开始，确实放不下才续排", () => {
+    const table = grid([100]);
+    table.rows[0].keepOnPage = true;
+    table.rowHeights = [160];
+    expect(paginateTableRows(table, 75, 100).slices).toMatchObject([
+      { top: 100, height: 100, clipTop: 0 },
+      { top: 200, height: 60, clipTop: 100 },
+    ]);
+  });
+
+  it("重复标题与超高首行共用一个切片，续页不重复正文", () => {
+    const table = grid([100]);
+    table.rows[0].header = true;
+    table.rows.push(Object.assign(new TableRow(), { keepOnPage: true }));
+    table.rowHeights = [20, 170];
+    expect(paginateTableRows(table, 50, 100).slices).toMatchObject([
+      { top: 100, height: 100, from: 0, to: 2, headerRows: 0 },
+      { top: 200, height: 100, from: 1, to: 2, headerRows: 1, clipTop: 80 },
+      { top: 300, height: 30, from: 1, to: 2, headerRows: 1, clipTop: 160 },
+    ]);
+  });
+
+  it("纵向合并跨越标题和正文时跳过重复，保留原始标志", () => {
+    const table = grid([100]);
+    table.rows[0].header = true;
+    table.rows[0].cells[0].rowSpan = 2;
+    table.rows.push(new TableRow(), new TableRow());
+    table.rowHeights = [30, 60, 60];
+    expect(paginateTableRows(table, 0, 100).slices).toMatchObject([
+      { top: 0, height: 90 }, { top: 100, height: 60, headerRows: 0 },
+    ]);
+    expect(table.rows[0].header).toBe(true);
+  });
+
+  it("页底至少容纳一行正文才保留表头", () => {
+    const table = grid([100]);
+    const header = new TableRow();
+    header.header = true;
+    table.rows.unshift(header);
+    table.rowHeights = [20, 80];
+    const cell = table.rows[1].cells[0];
+    cell.rowIndex = 1;
+    cell.margin = { top: 0, bottom: 0 };
+    cell.document.paragraphs.head!.data.lines = [0, 20, 40, 60].map(top =>
+      Object.assign(new Line(), { top, height: 20, maxCharHeight: 20 }));
+    expect(paginateTableRows(table, 65, 100).slices).toMatchObject([
+      { top: 100, height: 100, headerRows: 0 },
+    ]);
+    expect(paginateTableRows(table, 55, 100).slices).toMatchObject([
+      { top: 55, height: 40, headerRows: 0 },
+      { top: 100, height: 80, headerRows: 1 },
+    ]);
+  });
+
   it("下一页切片在正文行前重复标题行", () => {
     const table = new Table();
     table.rowHeights = [30, 40, 40, 40];

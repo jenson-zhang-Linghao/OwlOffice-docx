@@ -1,32 +1,54 @@
 import type { EditCommand } from "./EditCommand";
 
+interface Entry { command: EditCommand; id: number }
+
 export class History {
-  private undoStack: EditCommand[] = [];
-  private redoStack: EditCommand[] = [];
+  constructor(
+    private readonly canEdit: () => boolean = () => true,
+    private readonly availabilityChanged?: () => void,
+  ) {}
+
+  private undoStack: Entry[] = [];
+  private redoStack: Entry[] = [];
+
+  private sequence = 0;
+
+  /** Undo restores the previous position. A new branch never reuses its ID. */
+  get position(): number {
+    return this.undoStack.at(-1)?.id ?? 0;
+  }
 
   do(command: EditCommand): void {
+    if (!this.canEdit()) return;
     command.do();
-    this.undoStack.push(command);
+    // Commands may have already painted the ribbon before the stacks changed.
+    const changed = !this.undoStack.length || !!this.redoStack.length;
+    this.undoStack.push({ command, id: ++this.sequence });
     this.redoStack = [];
+    if (changed) this.availabilityChanged?.();
   }
 
   undo(): boolean {
-    const command = this.undoStack.pop();
-    if (!command) {
+    if (!this.canEdit()) return false;
+    const entry = this.undoStack.pop();
+    if (!entry) {
       return false;
     }
-    command.undo();
-    this.redoStack.push(command);
+    entry.command.undo();
+    this.redoStack.push(entry);
+    if (this.redoStack.length === 1 || !this.undoStack.length) this.availabilityChanged?.();
     return true;
   }
 
   redo(): boolean {
-    const command = this.redoStack.pop();
-    if (!command) {
+    if (!this.canEdit()) return false;
+    const entry = this.redoStack.pop();
+    if (!entry) {
       return false;
     }
-    command.do();
-    this.undoStack.push(command);
+    entry.command.do();
+    this.undoStack.push(entry);
+    if (this.undoStack.length === 1 || !this.redoStack.length) this.availabilityChanged?.();
     return true;
   }
 
@@ -35,11 +57,16 @@ export class History {
     this.redoStack = [];
   }
 
+  /** Independent of read-only mode, which temporarily disables undo. */
+  atStart(): boolean {
+    return this.undoStack.length === 0;
+  }
+
   canUndo(): boolean {
-    return this.undoStack.length > 0;
+    return this.canEdit() && this.undoStack.length > 0;
   }
 
   canRedo(): boolean {
-    return this.redoStack.length > 0;
+    return this.canEdit() && this.redoStack.length > 0;
   }
 }

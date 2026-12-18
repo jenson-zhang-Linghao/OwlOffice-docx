@@ -1,3 +1,6 @@
+import { CaretPos } from "../selection/CaretPos";
+import { LinkedNode } from "../model/list/LinkedList";
+import { Word } from "../model/inline/Word";
 import type { Paragraph } from "../model/block/Paragraph";
 import type { ParagraphAttrs } from "../model/style/ParagraphAttrs";
 import { TableColumn, type Table, type TableCell, type TableInsets, type TableLength, type TableRow } from "../model/table/Table";
@@ -15,6 +18,8 @@ export interface TableMetricSnap {
   indent?: TableLength;
   align?: string;
   layout?: Table["layout"];
+  anchorType?: Table["anchorType"];
+  anchorSet?: Table["anchorSet"];
   columns: number[];
   cells: { cell: TableCell; width?: TableLength }[];
   rows: { row: TableRow; height: number; heightRule?: TableRow["heightRule"] }[];
@@ -28,6 +33,7 @@ export interface TableMetricSnap {
     cells: { cell: TableCell; margin: TableCell["margin"] }[];
   };
   headers?: boolean[];
+  breaks?: Pick<TableRow, "keepOnPage" | "legacyKeepOnPageOnly">[];
   directions?: { cell: TableCell; textDirection: TableCell["textDirection"] }[];
 }
 
@@ -41,12 +47,12 @@ export function sameWidths(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((width, index) => nearlyEqual(width, b[index] ?? 0));
 }
 
-export function snapTableMetrics(table: Table, option?: "align" | "margins" | "repeat-header" | "direction"): TableMetricSnap {
+export function snapTableMetrics(table: Table, option?: "properties" | "align" | "margins" | "repeat-header" | "direction"): TableMetricSnap {
   const snap: TableMetricSnap = {
     width: copyLength(table.width),
     indent: copyLength(table.indent),
     align: table.align,
-    layout: table.layout,
+    layout: table.layout, anchorType: table.anchorType, anchorSet: table.anchorSet,
     columns: table.columns.map((column) => column.width),
     cells: table.rows.flatMap((row) => row.cells.map((cell) => ({ cell, width: copyLength(cell.width) }))),
     rows: table.rows.map((row) => ({ row, height: row.height, heightRule: row.heightRule })),
@@ -64,6 +70,8 @@ export function snapTableMetrics(table: Table, option?: "align" | "margins" | "r
       rows: snap.rows.map(({ row }) => ({ row, margin: row.cellMargin })),
       cells: snap.cells.map(({ cell }) => ({ cell, margin: cell.margin })),
     };
+  } else if (option === "properties") {
+    snap.breaks = table.rows.map(({ keepOnPage, legacyKeepOnPageOnly }) => ({ keepOnPage, legacyKeepOnPageOnly }));
   } else if (option === "repeat-header") {
     snap.headers = table.rows.map((row) => row.header);
   } else if (option === "direction") {
@@ -77,6 +85,8 @@ export function restoreTableMetrics(table: Table, snap: TableMetricSnap): void {
   table.indent = copyLength(snap.indent);
   table.align = snap.align;
   table.layout = snap.layout;
+  table.anchorType = snap.anchorType;
+  table.anchorSet = snap.anchorSet;
   table.columns = snap.columns.map((width) => {
     const column = new TableColumn();
     column.width = width;
@@ -101,6 +111,7 @@ export function restoreTableMetrics(table: Table, snap: TableMetricSnap): void {
     for (const { row, margin } of snap.margins.rows) row.cellMargin = margin;
     for (const { cell, margin } of snap.margins.cells) cell.margin = margin;
   }
+  snap.breaks?.forEach((flags, i) => Object.assign(table.rows[i], flags));
   snap.headers?.forEach((header, i) => { table.rows[i].header = header; });
   for (const { cell, textDirection } of snap.directions ?? []) cell.textDirection = textDirection;
 }
@@ -167,7 +178,9 @@ export function applyRowHeight(table: Table, index: number, height: number): voi
   if (!row) {
     return;
   }
-  row.height = height;
+  const borders = table.rowBorderWidths;
+  const extra = borders && row.heightRule !== "exact" ? ((borders[index] ?? 0) + (borders[index + 1] ?? 0)) / 2 : 0;
+  row.height = Math.max(0, height - extra);
   if (row.heightRule !== "exact") {
     row.heightRule = "atLeast";
   }
@@ -193,7 +206,39 @@ export class TableMetricCommand implements EditCommand {
     this.finish();
   }
 
+  private inlineNode?: LinkedNode<Word>;
+
   private finish(): void {
+    const floating = !!this.table.anchorType;
+    if (floating !== this.paragraph.hasAnchor) {
+      // Keep existing text nodes alive for undo commands and caret ranges.
+      const doc = this.ctx.documentOf(this.story)!;
+      const words = doc.words;
+      const before = new Set<Paragraph>();
+      for (let p = this.paragraph.node?.pre; p; p = p.pre) before.add(p.data);
+      let node = words.head;
+      while (node && node.data.paragraph && before.has(node.data.paragraph)) node = node.next;
+      if (floating) {
+        if (node?.data.table === this.table) {
+          this.inlineNode = node;
+          words.removeNode(node);
+          const first = this.table.rows[0]?.cells[0];
+          if (first && this.ctx.selection.caret()?.node === node) {
+            this.ctx.selection.collapse(new CaretPos({ slot: "cell", cell: first }, first.document.words.head));
+          }
+        }
+      } else {
+        const inline = this.inlineNode ??= new LinkedNode(Object.assign(new Word(), {
+          kind: "table" as const, table: this.table, paragraph: this.paragraph,
+        }));
+        if (node) words.insertNodeBefore(node, inline);
+        else words.appendNode(inline);
+      }
+      this.paragraph.hasAnchor = floating;
+      this.ctx.relayout.layoutStory(this.story);
+      this.ctx.afterEdit(new EditImpact(this.story, [this.paragraph]));
+      return;
+    }
     const impact = new EditImpact(this.story, [this.paragraph]);
     this.ctx.relayout.apply(impact);
     this.ctx.afterEdit(impact);

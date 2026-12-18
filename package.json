@@ -1,8 +1,8 @@
 {
   "name": "@owloffice/word",
-  "version": "0.4.1",
+  "version": "0.7.0",
   "type": "module",
-  "description": "Embeddable browser Word document editor with DOC/DOCX import, DOCX export, and table editing",
+  "description": "Embeddable browser Word document editor with DOC/DOCX import and export, and table editing",
   "license": "MIT",
   "homepage": "https://jenson-zhang-linghao.github.io/OwlOffice-docx/about/",
   "repository": {

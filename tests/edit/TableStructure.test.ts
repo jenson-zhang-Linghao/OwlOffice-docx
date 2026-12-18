@@ -34,6 +34,20 @@ function grid(rows: number, cols: number): Table {
 describe("TableStructure", () => {
   const structure = new TableStructure();
 
+  it("合并后的画线按实际宽度定位，拆回网格不改变原有宽度", () => {
+    const table = grid(2, 2);
+    table.columnWidths = [60, 180];
+    table.rowHeights = [40, 80];
+    const cell = table.rows[0].cells[0];
+    structure.merge(table, table.rows.flatMap(row => row.cells));
+    expect(cell.width?.value).toBe(240);
+    structure.splitInto(table, cell, 2, 2, .5);
+    expect(table.columns.map(c => Math.round(c.width * 15))).toEqual([900, 900, 1800]);
+    expect(cell.width?.value).toBeCloseTo(120);
+    expect(cell.rowSpan).toBe(2);
+    expect(table.rows.map(row => row.height)).toEqual([0, 20, 60]);
+  });
+
   it("在指定位置插入和删除行", () => {
     const table = grid(2, 2);
     structure.insertRow(table, 1);

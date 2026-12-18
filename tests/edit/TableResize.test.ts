@@ -40,6 +40,18 @@ function table(): Table {
 }
 
 describe("表格拖动尺寸", () => {
+  it("设置行高扣除共享边框，连续调整不累加边框高度", () => {
+    const host = table();
+    host.rowBorderWidths = [2, 4];
+    for (let i = 0; i < 3; i++) {
+      applyRowHeight(host, 0, 60);
+      expect(host.rows[0].height).toBe(57);
+    }
+    host.rows[0].heightRule = "exact";
+    applyRowHeight(host, 0, 60);
+    expect(host.rows[0].height).toBe(60);
+  });
+
   it("拖竖线只加宽左边的列，右边的列保持原宽", () => {
     const next = resizedColumns([100, 80, 60], 0, 30, "move", 0);
     expect(next.widths).toEqual([130, 80, 60]);

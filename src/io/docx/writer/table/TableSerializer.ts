@@ -26,7 +26,19 @@ export class TableSerializer {
     const layout = table.layout ? `<w:tblLayout w:type="${table.layout}"/>` : "";
     const tblPr = `<w:tblPr>${style}${this.anchorXml(table)}${this.widthXml("w:tblW", table.width, total)}${this.alignXml(table)}${this.indentXml(table)}${borders}${layout}${tableInsetsXml("w:tblCellMar", table.cellMargin)}</w:tblPr>`;
     const grid = widths.map((width) => `<w:gridCol w:w="${width}"/>`).join("");
-    const rows = table.rows.map((_, index) => this.rowXml(table, index, widths)).join("");
+    // Retain only the current grid row and vertical continuations.
+    const covers: (TableCell | undefined)[] = Array(widths.length);
+    const rows = table.rows.map((row, index) => {
+      for (let col = 0; col < covers.length; col++) {
+        const cell = covers[col];
+        if (cell && cell.rowIndex + cell.rowSpan <= index) covers[col] = undefined;
+      }
+      for (const cell of row.cells) {
+        const end = Math.min(widths.length, cell.colIndex + Math.max(1, cell.colSpan));
+        for (let col = cell.colIndex; col < end; col++) covers[col] ??= cell;
+      }
+      return this.rowXml(table, index, widths, covers);
+    }).join("");
     return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
   }
 
@@ -53,17 +65,17 @@ export class TableSerializer {
     return `<w:tblpPr ${values.join(" ")}/>${overlap}`;
   }
 
-  private rowXml(table: Table, rowIndex: number, widths: number[]): string {
+  private rowXml(table: Table, rowIndex: number, widths: number[], covers: (TableCell | undefined)[]): string {
     const cells: string[] = [];
     const row = table.rows[rowIndex];
     let leading = 0;
     let trailing = 0;
-    while (leading < Math.min(row?.gridBefore ?? 0, widths.length) && !this.coverAt(table, rowIndex, leading)) leading += 1;
+    while (leading < Math.min(row?.gridBefore ?? 0, widths.length) && !covers[leading]) leading += 1;
     while (trailing < Math.min(row?.gridAfter ?? 0, widths.length - leading)
-      && !this.coverAt(table, rowIndex, widths.length - trailing - 1)) trailing += 1;
+      && !covers[widths.length - trailing - 1]) trailing += 1;
     let col = leading;
     while (col < widths.length - trailing) {
-      const cover = this.coverAt(table, rowIndex, col);
+      const cover = covers[col];
       if (cover) {
         if (cover.colIndex === col) {
           cells.push(
@@ -133,23 +145,6 @@ export class TableSerializer {
       return paragraph.table ? this.serialize(paragraph.table) : "";
     }
     return this.paragraphs.serialize(paragraph);
-  }
-
-  private coverAt(table: Table, rowIndex: number, col: number): TableCell | undefined {
-    for (let index = 0; index <= rowIndex; index += 1) {
-      const row = table.rows[index];
-      if (!row) {
-        continue;
-      }
-      for (const cell of row.cells) {
-        const rowEnd = cell.rowIndex + Math.max(1, cell.rowSpan);
-        const colEnd = cell.colIndex + Math.max(1, cell.colSpan);
-        if (rowIndex >= cell.rowIndex && rowIndex < rowEnd && col >= cell.colIndex && col < colEnd) {
-          return cell;
-        }
-      }
-    }
-    return undefined;
   }
 
   private columnWidths(table: Table): number[] {

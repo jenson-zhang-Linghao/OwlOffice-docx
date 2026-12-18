@@ -61,6 +61,12 @@ function alignOn(align: string, value: string): boolean {
 export class ContextMenuBuilder {
   build(kind: ContextMenuKind, state: ContextMenuState | boolean): ContextMenuEntry[] {
     const options: ContextMenuState = typeof state === "boolean" ? { canEdit: state } : state;
+    if (options.readOnly) {
+      return [
+        item("copy", t("复制"), options.canEdit, { icon: RibbonIcons.copy, shortcut: "Ctrl+C" }),
+        item("find", t("查找"), true, { icon: RibbonIcons.find, shortcut: "Ctrl+F" }),
+      ];
+    }
     if (kind === "picture") {
       return [
         ...clipboard(options.canEdit, false),

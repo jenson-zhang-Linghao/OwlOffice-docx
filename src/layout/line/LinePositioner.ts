@@ -98,6 +98,7 @@ export class LinePositioner {
         end += 1;
       }
       const stop = this.nextStop(x, stops, contentWidth);
+      word.tabLeader = stop.leader;
       let runWidth = 0;
       let beforeDecimal: number | undefined;
       for (let cursor = index + 1; cursor < end; cursor += 1) {
@@ -212,10 +213,10 @@ export class LinePositioner {
     return true;
   }
 
-  private nextStop(x: number, stops: TabStop[], contentWidth: number): { pos: number; val: TabStop["val"] } {
+  private nextStop(x: number, stops: TabStop[], contentWidth: number): { pos: number; val: TabStop["val"]; leader?: string } {
     for (const stop of stops) {
       if (stop.val !== "clear" && stop.posPx > x + 0.5) {
-        return { pos: stop.posPx, val: stop.val };
+        return { pos: stop.posPx, val: stop.val, leader: stop.leader };
       }
     }
     const next = (Math.floor(x / this.defaultTabPx) + 1) * this.defaultTabPx;

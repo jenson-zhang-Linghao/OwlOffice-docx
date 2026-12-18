@@ -22,6 +22,7 @@ const editor = mountWordEditor(container, {
     document.title = t("OwlOffice Word · 开源在线 DOC/DOCX 编辑器");
   },
 }, {
+  startInView: url.searchParams.get("mode") === "view",
   aboutUrl: (language) => language === "en" ? "./en/about/" : "./about/",
 });
 document.title = t("OwlOffice Word · 开源在线 DOC/DOCX 编辑器");

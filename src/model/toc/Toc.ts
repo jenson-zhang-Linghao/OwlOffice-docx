@@ -18,6 +18,8 @@ export interface TocMark {
   page: number;
   startsField?: boolean;
   pageText?: string;
+  /** Original DOC field result, independent of browser pagination until an explicit TOC update. */
+  docPageText?: string;
   pageStyle?: RunStyle;
   omitPage?: boolean;
   preserveCachedPage?: boolean;
@@ -27,6 +29,7 @@ export interface TocMark {
 export interface TocHint {
   instruction: string;
   fieldEnd: boolean;
+  endsToc?: boolean;
   anchor?: string;
 }
 
@@ -46,7 +49,7 @@ export function headingLevelFromName(name: string | undefined): number | undefin
 }
 
 export function tocStyleLevel(styleId?: string, name?: string): number | undefined {
-  const match = `${styleId ?? ""} ${name ?? ""}`.match(/\btoc\s*([1-9])\b/i);
+  const match = `${styleId ?? ""} ${name ?? ""}`.match(/(?:\btoc|目录)\s*([1-9])\b/i);
   return match ? Number(match[1]) : undefined;
 }
 
@@ -57,6 +60,10 @@ export function isTocStart(paragraph: Paragraph): boolean {
 
 export function tocPageLabel(toc: TocMark): string {
   return toc.pageText ?? (toc.page > 0 ? String(toc.page) : "");
+}
+
+export function exportedTocPageLabel(toc: TocMark): string {
+  return toc.docPageText ?? tocPageLabel(toc);
 }
 
 export function tocPageTab(paragraph: Paragraph): TabStop | undefined {
@@ -113,10 +120,8 @@ export function collectHeadings(document: Document, maxLevel: number): TocHeadin
     if (!level || level > maxLevel) {
       return;
     }
+    if (!paragraph.getFullText().trim()) return;
     const text = headingText(paragraph);
-    if (!text) {
-      return;
-    }
     found.push({ paragraph, level, text });
   });
   return found;
@@ -167,7 +172,7 @@ export function assignTocPages(document: Document, pageHeight: number, lines?: L
 }
 
 /** 把读入的 TOC 域结果绑成可刷新的目录条目。 */
-export function bindDocumentToc(document: Document): void {
+export function bindDocumentToc(document: Document, options: { keepDocPageText?: boolean } = {}): void {
   const bookmarks = new Map<string, Paragraph>();
   document.paragraphs.each((node) => {
     for (const name of node.data.bookmarks) {
@@ -197,6 +202,7 @@ export function bindDocumentToc(document: Document): void {
       active = maxLevel;
       if (!isEntry) {
         paragraph.toc = mark("start", maxLevel, 0, 0, "");
+        if (hint?.endsToc) complete();
         return;
       }
     }
@@ -219,10 +225,12 @@ export function bindDocumentToc(document: Document): void {
       ...mark("entry", active, level ?? 1, target?.id ?? 0, anchor),
       startsField: maxLevel != null,
       pageText: result.pageText,
+      docPageText: options.keepDocPageText && result.pageText ? result.pageText : undefined,
       pageStyle: result.pageStyle,
       omitPage: !result.hasPage,
     };
     entries.push(paragraph.toc);
+    if (hint?.endsToc) complete();
   });
   complete();
 }
@@ -234,6 +242,7 @@ function rebuildAround(document: Document, start: Paragraph): void {
   if (startsOnEntry && !headings.length) return;
   const formats = new Map<number, Paragraph>();
   if (startsOnEntry) formats.set(start.toc!.level, start);
+  let previousEnd = startsOnEntry && start.attrs.endsSection ? start : undefined;
   let node = start.node?.next ?? null;
   while (node) {
     const role = node.data.toc?.role;
@@ -241,6 +250,7 @@ function rebuildAround(document: Document, start: Paragraph): void {
       break;
     }
     if (role === "entry" && !formats.has(node.data.toc!.level)) formats.set(node.data.toc!.level, node.data);
+    if (node.data.attrs.endsSection) previousEnd = node.data;
     const next = node.next;
     document.removeParagraph(node.data);
     node = next;
@@ -253,6 +263,7 @@ function rebuildAround(document: Document, start: Paragraph): void {
     const format = formats.get(heading.level);
     if (format) {
       entry.attrs = { ...format.attrs };
+      delete entry.attrs.endsSection;
       entry.blocks[0].style = { ...format.blocks[0]?.style };
       entry.toc!.omitPage = format.toc?.omitPage;
       entry.toc!.pageStyle = format.toc?.pageStyle;
@@ -264,6 +275,10 @@ function rebuildAround(document: Document, start: Paragraph): void {
   }
   const end = makeEnd(document, maxLevel);
   end.sectionIndex = start.sectionIndex;
+  if (previousEnd?.attrs.endsSection) {
+    end.attrs.endsSection = true;
+    end.sectionBreak = previousEnd.sectionBreak;
+  }
   document.insertParagraphAfter(after, end);
   if (startsOnEntry) document.removeParagraph(start);
 }

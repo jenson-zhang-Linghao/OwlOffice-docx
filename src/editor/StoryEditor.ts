@@ -137,6 +137,19 @@ export class StoryEditor extends EditorBase {
       draw.beginPath();
       draw.rect(origin.x, origin.y, this.pageSetup.at(pageIndex).width, this.pageSetup.at(pageIndex).height);
       draw.clip();
+      const paper = this.pageSetup.at(pageIndex);
+      const rules = (xs: number[], top: number, bottom: number) => {
+        for (const rule of xs) {
+          const x = contentX(origin, pageIndex) + rule;
+          draw.setStroke("#333", 1);
+          draw.beginPath();
+          draw.moveTo(x, origin.y + paper.contentTop() + top);
+          draw.lineTo(x, origin.y + paper.contentTop() + bottom);
+          draw.stroke();
+        }
+      };
+      if (paper.columnRules) rules(paper.columnRules, 0, paper.contentHeight);
+      for (const band of paper.columnBands ?? []) rules(band.rules, band.top, band.bottom);
       const label = labels?.[pageIndex] ?? fallbackLabel(pageIndex, origins.length);
       const view: FieldView = { values: fieldValues(label), text, showMarks: this.showMarks };
       for (const line of pages[pageIndex] ?? []) {

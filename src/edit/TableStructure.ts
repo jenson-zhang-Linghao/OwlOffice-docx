@@ -162,6 +162,8 @@ export class TableStructure {
     }
     origin.rowSpan = bottom - top + 1;
     origin.colSpan = right - left + 1;
+    const width = table.columnWidths.slice(left, right + 1).reduce((a, b) => a + b, 0);
+    if (width > 0) origin.width = { type: "dxa", value: width };
     return true;
   }
 
@@ -179,10 +181,18 @@ export class TableStructure {
         continue;
       }
       for (let colOffset = 0; colOffset < colSpan; colOffset += 1) {
-        if (rowOffset === 0 && colOffset === 0) {
-          continue;
+        const col = cell.colIndex + colOffset;
+        const part = rowOffset || colOffset ? blankCell(cell.rowIndex + rowOffset, col) : cell;
+        const width = table.columnWidths[col] ?? table.columns[col]?.width;
+        if (width) part.width = { type: "dxa", value: width };
+        if (part !== cell) {
+          part.fill = cell.fill;
+          part.vAlign = cell.vAlign;
+          part.textDirection = cell.textDirection;
+          if (cell.margin) part.margin = { ...cell.margin };
+          if (cell.borders) part.borders = { ...cell.borders };
+          row.cells.push(part);
         }
-        row.cells.push(blankCell(cell.rowIndex + rowOffset, cell.colIndex + colOffset));
       }
       row.cells.sort((a, b) => a.colIndex - b.colIndex);
     }
@@ -194,8 +204,8 @@ export class TableStructure {
     const originalCells = originalRows.flatMap((row) => row.cells);
     const originalWidths = table.columnWidths.slice();
     const originalRules = originalRows.map((row) => row.heightRule);
-    const rowGrid = subdividedGrid(originalRows.length, target.rowIndex, target.rowSpan, rowParts, fraction);
-    const colGrid = subdividedGrid(originalWidths.length, target.colIndex, target.colSpan, colParts, fraction);
+    const rowGrid = subdividedGrid(originalRows.length, target.rowIndex, target.rowSpan, rowParts, fraction, table.rowHeights);
+    const colGrid = subdividedGrid(originalWidths.length, target.colIndex, target.colSpan, colParts, fraction, originalWidths);
     const originalHeights = originalRows.map((row) => row.height);
 
     table.rows = rowGrid.edges.slice(0, -1).map((position, index) => {
@@ -214,7 +224,7 @@ export class TableStructure {
       return row;
     });
     const widths = colGrid.edges.slice(0, -1).map((position, index) => originalWidths[Math.floor(position)] * (colGrid.edges[index + 1] - position));
-    if (widths.length !== originalWidths.length) {
+    if (widths.length !== originalWidths.length || table.columns.length !== widths.length) {
       table.columns = widths.map((width) => Object.assign(new TableColumn(), { width }));
     }
 
@@ -240,6 +250,7 @@ export class TableStructure {
         cell.textDirection = target.textDirection;
         cell.margin = target.margin;
         cell.fill = target.fill;
+        if (cell !== target && target.borders) cell.borders = { ...target.borders };
         table.rows[row].cells.push(cell);
       }
     }
@@ -247,9 +258,23 @@ export class TableStructure {
   }
 }
 
-function subdividedGrid(size: number, start: number, span: number, parts: number, fraction?: number) {
-  const partEdges = Array.from({ length: parts + 1 }, (_, i) =>
-    start + span * (parts === 2 && i === 1 && fraction !== undefined ? fraction : i / parts));
+function subdividedGrid(size: number, start: number, span: number, parts: number, fraction: number | undefined, sizes: number[]) {
+  // Splitting back to the original grid preserves its unequal widths. A drawn
+  // divider, however, is specified as a fraction of the physical cell.
+  const measures = sizes.slice(start, start + span);
+  const total = measures.reduce((a, b) => a + b, 0);
+  const partEdges = Array.from({ length: parts + 1 }, (_, i) => {
+    if (!i || i === parts || (parts === span && fraction == null)) return start + span * (i / parts);
+    const ratio = parts === 2 && fraction != null ? fraction : i / parts;
+    if (measures.length !== span || measures.some(n => !(n > 0))) return start + span * ratio;
+    let offset = total * ratio;
+    for (let j = 0; j < span; j++) {
+      if (Math.abs(offset - measures[j]) < 1 / 30) return start + j + 1;
+      if (offset < measures[j]) return start + j + offset / measures[j];
+      offset -= measures[j];
+    }
+    return start + span;
+  });
   const originals = Array.from({ length: size + 1 }, (_, i) => i);
   const edges = [...new Set([...originals, ...partEdges])].sort((a, b) => a - b);
   const indexes = new Map(edges.map((edge, index) => [edge, index]));

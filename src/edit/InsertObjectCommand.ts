@@ -12,7 +12,7 @@ import type { MutationPatch } from "./MutationPatch";
 
 export type InsertObjectAction =
   | { type: "table"; rows: number; cols: number }
-  | { type: "pageBreak" }
+  | { type: "pageBreak"; kind?: "page" | "column" }
   | { type: "blankPage" }
   | { type: "formula"; instruction: string; result: string }
   | { type: "picture"; drawing: Drawing };
@@ -81,7 +81,7 @@ export class InsertObjectCommand implements EditCommand {
     }
     const patch =
       this.action.type === "pageBreak"
-        ? this.ctx.mutator.insertPageBreak(document, range.story, pos)
+        ? this.ctx.mutator.insertPageBreak(document, range.story, pos, this.action.kind)
         : this.action.type === "picture"
           ? this.ctx.mutator.insertDrawing(document, range.story, pos, this.action.drawing)
           : this.action.type === "formula"

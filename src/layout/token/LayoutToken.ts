@@ -39,6 +39,14 @@ export class LayoutToken {
   }
 }
 
+/** A mid-paragraph closing mark may hang after a full character, but do not
+ * also compress earlier punctuation to pull that character onto the line. */
+export function keepClosingMark(tokens: LayoutToken[], index: number, room: number): boolean {
+  const token = tokens[index];
+  return !tokens[index + 1]?.canOverflow ||
+    (token.kind === "cjk" && token.width > room + 1e-6 && tokens[index + 2]?.kind !== "break");
+}
+
 /** 将必须同侧的标记作为一个断行候选。 */
 export function gluedLastIndex(tokens: LayoutToken[], index: number, keepClosing = false): number {
   let cursor = index;

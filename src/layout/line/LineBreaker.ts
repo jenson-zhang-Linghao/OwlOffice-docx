@@ -4,7 +4,7 @@ import type { LinkedNode } from "../../model/list/LinkedList";
 import type { Word } from "../../model/inline/Word";
 import { tocPageLabel, tocPageRight } from "../../model/toc/Toc";
 import type { ITextMeasurer } from "../measure/ITextMeasurer";
-import { LayoutToken, gluedLastIndex, gluedWidth } from "../token/LayoutToken";
+import { LayoutToken, gluedLastIndex, gluedWidth, keepClosingMark } from "../token/LayoutToken";
 import { LineMetrics } from "./LineMetrics";
 import { LinePositioner } from "./LinePositioner";
 import { PunctCompressor, type PunctuationMode } from "./PunctCompressor";
@@ -23,7 +23,7 @@ export class LineBreaker {
     this.positioner.setDefaultTab(px, decimalSymbol);
   }
 
-  break(tokens: LayoutToken[], contentWidth: number, mode: PunctuationMode, measurer: ITextMeasurer): Line[] {
+  break(tokens: LayoutToken[], contentWidth: number, mode: PunctuationMode, measurer: ITextMeasurer, widths?: readonly number[]): Line[] {
     const lines: Line[] = [];
     if (tokens.length === 0) {
       return lines;
@@ -41,7 +41,7 @@ export class LineBreaker {
       const next = last?.next;
       currentLine.isLast = !next || next.data.paragraph !== currentLine.paragraph;
       this.metrics.applyHeights(currentLine);
-      this.positioner.place(currentLine, contentWidth);
+      this.positioner.place(currentLine, currentLine.contentWidth);
       lines.push(currentLine);
       state.line = null;
     };
@@ -49,7 +49,7 @@ export class LineBreaker {
     const open = (token: LayoutToken) => {
       const prev = lines.at(-1);
       const isFirst = !prev || prev.paragraph !== token.start.data.paragraph || prev.isLast;
-      state.line = this.startLine(token, isFirst, contentWidth, measurer);
+      state.line = this.startLine(token, isFirst, widths?.[lines.length] ?? contentWidth, measurer);
       return state.line;
     };
 
@@ -75,12 +75,12 @@ export class LineBreaker {
       }
 
       const target = current(token);
-      const available = this.available(target, contentWidth);
+      const available = this.available(target, target.contentWidth);
       const align = target.paragraph?.attrs.textAlign;
       const fitInLine = mode !== "off" && (align === "both" || align === "justify");
       const kinsoku = !flagOff(target.paragraph?.attrs.kinsoku);
       // 正文允许一个行末标点悬挂。受限单元格和关闭悬挂的段落保留行首禁则。
-      const keepClosing = fitInLine && kinsoku && (mode === "cell" || !tokens[i + 1]?.canOverflow);
+      const keepClosing = fitInLine && kinsoku && (mode === "cell" || keepClosingMark(tokens, i, available - target.width));
       const last = gluedLastIndex(tokens, i, keepClosing);
       const groupWidth = gluedWidth(tokens, i, last, mode === "body");
       const need = target.width + groupWidth - available;
@@ -97,12 +97,12 @@ export class LineBreaker {
           continue;
         }
         commit();
-        this.placeToken(open(token), token, contentWidth, open, commit);
+        this.placeToken(open(token), token, open, commit);
         continue;
       }
 
       if (target.length === 0 && token.width > available && token.length > 1) {
-        this.placeToken(target, token, contentWidth, open, commit);
+        this.placeToken(target, token, open, commit);
         continue;
       }
 
@@ -127,6 +127,7 @@ export class LineBreaker {
 
   private startLine(token: LayoutToken, isFirst: boolean, contentWidth: number, measurer: ITextMeasurer): Line {
     const line = new Line();
+    line.contentWidth = contentWidth;
     line.startNode = token.start;
     line.paragraph = token.start.data.paragraph;
     line.isFirst = isFirst;
@@ -159,14 +160,13 @@ export class LineBreaker {
   private placeToken(
     line: Line,
     token: LayoutToken,
-    contentWidth: number,
     open: (token: LayoutToken) => Line,
     commit: () => void,
   ): void {
     let remaining: LayoutToken | null = token;
     let target = line;
     while (remaining) {
-      const room = this.available(target, contentWidth) - target.width;
+      const room = this.available(target, target.contentWidth) - target.width;
       if (remaining.width <= room || remaining.length <= 1) {
         this.append(target, remaining);
         return;

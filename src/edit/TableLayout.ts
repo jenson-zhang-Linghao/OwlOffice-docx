@@ -1,5 +1,5 @@
 import { MIN_ROW_HEIGHT } from "../layout/LayoutConstants";
-import { cellDocumentHeight, cellInsets, DEFAULT_CELL_INSETS, headerRowCount } from "../layout/table/TableMetrics";
+import { canRepeatHeader, cellDocumentHeight, cellInsets, DEFAULT_CELL_INSETS, headerRowCount } from "../layout/table/TableMetrics";
 import type { Table, TableCell, TableInsets } from "../model/table/Table";
 import type { TableDirection, TableFunction } from "../model/table/TableFormula";
 import type { StoryRef } from "../selection/StoryRef";
@@ -22,7 +22,7 @@ export type TableLayoutAction =
   | { type: "split-selection"; rows: number; columns: number }
   | { type: "autofit"; mode: TableAutoFit }
   | { type: "width" | "height"; pixels: number }
-  | { type: "properties"; align?: CellHorizontal; width?: number | null; heightRule?: "auto" | "atLeast" | "exact"; height: number }
+  | { type: "properties"; floating?: boolean; gap?: number; allowSplit?: boolean; align?: CellHorizontal; width?: number | null; heightRule?: "auto" | "atLeast" | "exact"; height: number }
   | { type: "margins"; insets: TableInsets }
   | { type: "convert"; separator: "\t" | "，" | "\n" }
   | { type: "formula"; operation: TableFunction; direction: TableDirection };
@@ -37,10 +37,14 @@ export interface TableLayoutState {
   width?: number;
   height?: number;
   rowHeight?: number;
+  allowSplit?: boolean;
   rowHeightRule: "auto" | "atLeast" | "exact";
   horizontal?: CellHorizontal;
   vertical?: CellVertical;
   verticalText?: boolean;
+  floating: boolean;
+  canFloat: boolean;
+  gap: number;
   tableAlign: CellHorizontal;
   tableWidth?: number;
   margins: TableInsets;
@@ -96,7 +100,7 @@ export function inspectTableLayout(target: TableTarget, gridlines: boolean): Tab
   if (columns.length >= table.columnWidths.length) disabled.push("delete-column");
   if (table.rows.length < 2) disabled.push("distribute-rows");
   if (table.columnWidths.length < 2) disabled.push("distribute-columns");
-  if (rows[0] !== 0 || !canRepeatHeader(table, (rows.at(-1) ?? 0) + 1)) disabled.push("repeat-header");
+  if (!repeatHeader && (rows[0] !== 0 || !canRepeatHeader(table, (rows.at(-1) ?? 0) + 1))) disabled.push("repeat-header");
   if (table.rows.length - headerRowCount(table) < 2 || table.rows.some((item) => item.cells.some((c) => c.rowSpan > 1))) {
     disabled.push("sort");
   }
@@ -104,12 +108,16 @@ export function inspectTableLayout(target: TableTarget, gridlines: boolean): Tab
   return {
     width: common(columns.map((i) => table.columnWidths[i])),
     height: common(rows.map((i) => table.rowHeights[i])),
+    allowSplit: common(rows.map(i => !table.rows[i].keepOnPage)),
     rowHeight: row?.height || undefined,
     rowHeightRule: row?.heightRule ?? "auto",
     horizontal,
     vertical,
     verticalText: common(cells.map((item) => !!item.textDirection)),
-    tableAlign: horizontalAlign(table.align) ?? "left",
+    floating: !!table.anchorType,
+    canFloat: target.story.slot === "body",
+    gap: table.anchorSet?.distLeft ?? 9.6,
+    tableAlign: horizontalAlign(table.anchorSet?.leftAlign ?? table.align) ?? "left",
     tableWidth: table.columnWidths.reduce((sum, width) => sum + width, 0),
     margins: table.cellMargin ?? DEFAULT_CELL_INSETS,
     gridlines,
@@ -181,17 +189,43 @@ export function applyTableDimensions(target: TableTarget, action: TableLayoutAct
       for (const cell of cells) cell.margin = undefined;
       break;
     case "properties": {
-      if (!action.align && action.width === undefined && !action.heightRule) return false;
+      if (action.floating === undefined && action.gap === undefined && !action.align && action.width === undefined && !action.heightRule && action.allowSplit === undefined) return false;
       if ((action.width != null && !positive(action.width))
         || (action.heightRule && action.heightRule !== "auto" && !positive(action.height))) return false;
+      if (action.gap != null && (!Number.isFinite(action.gap) || action.gap < 0)) return false;
+      if (action.floating !== undefined && target.story.slot !== "body") return false;
       if (action.align) table.align = action.align;
+      if (action.floating === false) {
+        table.anchorType = undefined;
+        table.anchorSet = undefined;
+      } else if (action.floating || (table.anchorType && (action.align || action.gap != null))) {
+        const set = { ...(table.anchorSet ?? {
+          leftFrom: "text", leftAlign: table.align ?? "left", topFrom: "text", top: 0,
+          distLeft: 9.6, distRight: 9.6, allowOverlap: false,
+        }) };
+        if (action.align) {
+          set.leftAlign = action.align;
+          set.left = undefined;
+        }
+        if (action.gap != null) set.distLeft = set.distRight = action.gap;
+        table.anchorType = "relative";
+        table.anchorSet = set;
+      }
       const width = action.width;
       if (width === null) {
         table.width = undefined;
       } else if (width !== undefined) {
         const total = table.columnWidths.reduce((sum, width) => sum + width, 0);
-        if (total > 0 && Math.abs(total - width) >= 0.5) {
+        if (total > 0 && Math.abs(total - width) >= 1 / 30) {
           applyColumnWidths(table, table.columnWidths.map((column) => column * (width / total)));
+        }
+      }
+      if (action.allowSplit !== undefined) {
+        for (const i of rows) {
+          const row = table.rows[i];
+          if (row.keepOnPage === !action.allowSplit) continue;
+          row.keepOnPage = !action.allowSplit;
+          row.legacyKeepOnPageOnly = false;
         }
       }
       if (action.heightRule) {
@@ -226,11 +260,6 @@ export function tablePlainText(table: Table, separator: string): string {
   }).join("\n");
 }
 
-function canRepeatHeader(table: Table, count: number): boolean {
-  return count < table.rows.length && table.rows.slice(0, count)
-    .every((row) => row.cells.every((cell) => cell.rowIndex + cell.rowSpan <= count));
-}
-
 function formulaPreset(cell: TableCell): { operation: string; direction: string } {
   const first = cell.document.words.head?.data.block;
   const match = first?.fieldInstr?.match(/^=\s*(\w+)\((\w+)\)$/i);
@@ -241,27 +270,27 @@ function formulaPreset(cell: TableCell): { operation: string; direction: string 
 
 function contentWidths(table: Table, availableWidth: number): number[] {
   const widths = table.columnWidths.map(() => MIN_COLUMN_WIDTH);
-  for (const row of table.rows) {
-    for (const cell of row.cells) {
-      let line = 0;
-      let widest = 0;
-      cell.document.words.each(({ data }) => {
-        if (data.isEnterChar() || data.char === "\v") {
-          widest = Math.max(widest, line);
-          line = 0;
-        } else if (data.kind === "table" && data.table) {
-          widest = Math.max(widest, data.table.columnWidths.reduce((sum, width) => sum + width, 0));
-        } else {
-          line += data.width;
-        }
-      });
-      const margin = cellInsets(table, cell);
-      const wanted = Math.max(widest, line) + margin.left + margin.right + 2;
-      const indexes = Array.from({ length: cell.colSpan }, (_, i) => cell.colIndex + i);
-      const existing = indexes.reduce((sum, i) => sum + widths[i], 0);
-      const extra = Math.max(0, wanted - existing) / indexes.length;
-      for (const i of indexes) widths[i] += extra;
-    }
+  // Size individual columns first so a merged heading does not inflate later rows.
+  const ordered = table.rows.flatMap(row => row.cells).sort((a, b) => a.colSpan - b.colSpan);
+  for (const cell of ordered) {
+    let line = 0;
+    let widest = 0;
+    cell.document.words.each(({ data }) => {
+      if (data.isEnterChar() || data.char === "\v") {
+        widest = Math.max(widest, line);
+        line = 0;
+      } else if (data.kind === "table" && data.table) {
+        widest = Math.max(widest, data.table.columnWidths.reduce((sum, width) => sum + width, 0));
+      } else {
+        line += data.width;
+      }
+    });
+    const margin = cellInsets(table, cell);
+    const wanted = Math.max(widest, line) + margin.left + margin.right + 2;
+    const indexes = Array.from({ length: cell.colSpan }, (_, i) => cell.colIndex + i);
+    const existing = indexes.reduce((sum, i) => sum + widths[i], 0);
+    const extra = Math.max(0, wanted - existing) / indexes.length;
+    for (const i of indexes) widths[i] += extra;
   }
   const total = widths.reduce((sum, width) => sum + width, 0);
   const minimum = widths.length * MIN_COLUMN_WIDTH;

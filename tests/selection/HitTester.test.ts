@@ -1,3 +1,7 @@
+import { Selection } from "../../src/selection/Selection";
+import { SelectionPainter } from "../../src/selection/SelectionPainter";
+import { SelRange } from "../../src/selection/SelRange";
+import type { Draw } from "../../src/render/canvas/Draw";
 import { describe, expect, it, vi } from "vitest";
 import { Block } from "../../src/model/block/Block";
 import { Paragraph } from "../../src/model/block/Paragraph";
@@ -338,10 +342,45 @@ describe("HitTester", () => {
     const top = secondPage + setup.contentTop();
     const resumed = lines.find((line) => line.top >= setup.contentHeight)!;
     expect(resumed.tableClipTop).toBe(230);
-    expect(hit.hit(x, top + 8, ctx)?.node?.data.char).toBe("表");
+    const repeated = hit.hit(x, top + 8, ctx)!;
+    const original = hit.hit(x, setup.contentTop() + 8, ctx)!;
+    expect(repeated.node?.data.char).toBe("表");
+    expect(repeated.equals(original)).toBe(true);
+    expect(hit.caretBox(repeated, ctx)!.y - hit.caretBox(original, ctx)!.y).toBe(secondPage);
+    expect(hit.wordBox(repeated, ctx)!.y).toBe(top + DEFAULT_CELL_INSETS.top);
+    expect(hit.wordBox(repeated, { ...ctx, body: editor(lines.slice(0, 1), hostDoc(table)) })).toEqual(hit.wordBox(original, ctx));
+    const selection = new Selection();
+    selection.collapse(repeated);
+    selection.extendInStory(new CaretPos(repeated.story, repeated.node, true));
+    const draw = { setFill: vi.fn(), fillRect: vi.fn() };
+    new SelectionPainter(hit).paint(draw as unknown as Draw, selection, ctx);
+    expect(draw.fillRect).toHaveBeenCalledTimes(1);
+    expect(draw.fillRect.mock.calls[0][1]).toBe(top + DEFAULT_CELL_INSETS.top);
     const picked = hit.hit(x, top + 26, ctx);
     expect(picked?.node?.data.char).toBe("续");
     expect(hit.caretBox(picked!, ctx)?.y).toBe(top + 25);
+  });
+
+  it("跨页整格选区只遍历一次，表头副本和正文切片分别绘制", () => {
+    const table = grid([[story("标题").document], [story("甲").document], [story("乙").document]]);
+    table.rows[0].header = true;
+    table.rowHeights = [25, 190, 190];
+    const lines = new Paginator().paginate([tableLineOf(table)], setup.contentHeight);
+    const ctx = { pageSetup: setup, origins: [...origins, { x: 0, y: setup.height + setup.pageGap }], body: editor(lines, hostDoc(table)) };
+    const tester = new HitTester();
+    const visit = vi.spyOn(tester, "visitCellBoxes");
+    const selection = new Selection();
+    selection.useRanges(table.rows.map(row => {
+      const cell = row.cells[0];
+      const pos = new CaretPos({ slot: "cell", cell }, cell.document.words.head);
+      return new SelRange(pos.story, pos, pos, "cell");
+    }));
+    const draw = { setFill: vi.fn(), fillRect: vi.fn() };
+    new SelectionPainter(tester).paint(draw as unknown as Draw, selection, ctx);
+    expect(visit).toHaveBeenCalledOnce();
+    expect(draw.fillRect.mock.calls.map(([, y, , h]) => [y, h])).toEqual([
+      [20, 25], [45, 190], [235, 20], [330, 25], [355, 146],
+    ]);
   });
 
   it("单元格浮动图也能点中", () => {

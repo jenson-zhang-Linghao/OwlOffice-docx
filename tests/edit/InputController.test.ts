@@ -149,6 +149,30 @@ describe("InputController 表格 Tab 切换", () => {
     return cell;
   }
 
+  it("重复表头内 Tab 和 Shift+Tab 保留当前副本，进入正文后清除", () => {
+    const table = new Table();
+    const first = makeCell("甲", 0, 0), second = makeCell("乙", 0, 1);
+    table.rows = [
+      Object.assign(new TableRow(), { header: true, cells: [first, second] }),
+      Object.assign(new TableRow(), { cells: [makeCell("内容", 1, 0)] }),
+    ];
+    const selection = new Selection();
+    selection.collapse(new CaretPos({ slot: "cell", cell: first, headerCopy: 2 }, first.document.words.head));
+    const input = new InputController(tableHost(table, selection));
+    input.attach(globalThis.document.body);
+    try {
+      press(input, "Tab");
+      expect(selection.caret()?.story).toEqual({ slot: "cell", cell: second, headerCopy: 2 });
+      press(input, "Tab", true);
+      expect(selection.caret()?.story).toEqual({ slot: "cell", cell: first, headerCopy: 2 });
+      press(input, "Tab");
+      press(input, "Tab");
+      expect(selection.caret()?.story).toEqual({ slot: "cell", cell: table.rows[1].cells[0] });
+    } finally {
+      input.detach();
+    }
+  });
+
   it("Tab 切到下一个单元格并选中文本，Shift+Tab 切回上一个，末格 Tab 自动加行且可撤销", () => {
     const table = new Table();
     table.columns = [new TableColumn(), new TableColumn()];

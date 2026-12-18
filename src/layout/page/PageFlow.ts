@@ -9,7 +9,7 @@ export function needsBlankPage(kind: SectionBreak, nextIndex: number): boolean {
 export class PageFlow {
   private starts = [0];
 
-  constructor(readonly height: number, private readonly heightAt?: (index: number) => number) {}
+  constructor(readonly height: number, private readonly heightAt?: (index: number) => number, readonly columns = 1) {}
 
   start(index: number): number {
     if (index <= 0) return 0;
@@ -60,7 +60,19 @@ export class PageFlow {
     return y <= this.start(i) + 1e-7 ? y : this.start(i + 1);
   }
 
-  breakAdvance(y: number, previousBreak: boolean): number {
+  // Natural overflow advances one column. An explicit page break skips the remaining columns.
+  nextPaper(y: number): number {
+    if (!Number.isFinite(this.height)) return y;
+    const i = this.index(y);
+    return this.atTop(y) && i % this.columns === 0 ? y : this.start(i - i % this.columns + this.columns);
+  }
+
+  breakAdvance(y: number, previousBreak: boolean, column = false): number {
+    if (column && this.columns > 1 && Number.isFinite(this.height)) return this.remaining(y);
+    if (!column && this.columns > 1 && Number.isFinite(this.height)) {
+      const i = this.index(y);
+      return previousBreak ? this.start(i - i % this.columns + this.columns) - y : this.nextPaper(y) - y;
+    }
     if (!Number.isFinite(this.height)) return 0;
     if (this.atTop(y) && !previousBreak) return 0;
     return this.remaining(y);

@@ -31,6 +31,10 @@ export interface PageSetupInit {
 /** 页面几何，单位 CSS 像素。默认 A4 @ 96dpi。 */
 export class PageSetup {
   /** 逐页结果只存于工作区根设置，子页不再递归。 */
+  columnRules?: number[];
+  gridBands?: { top: number; bottom: number; x?: number; y?: number;
+    columns?: { offsets: number[]; widths: number[] } }[];
+  columnBands?: { top: number; bottom: number; rules: number[] }[];
   pages: { setup: PageSetup; storyTop: number; paperTop: number; blank: boolean }[] = [];
   bandExtent?: (section: number, pageInSection: number) => { header: number; footer: number };
   width: number;

@@ -4,3 +4,75 @@ body,
   margin: 0;
   height: 100%;
 }
+
+.ho-word-save-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #47617c;
+}
+
+.ho-word-save-status[data-dirty="true"] {
+  color: #914711;
+  font-weight: 600;
+}
+
+.ho-word-save-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid #d0dbe7;
+  border-radius: 10px;
+  color: #23364c;
+  background: white;
+  box-shadow: 0 12px 32px #15345430;
+  font: 14px/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.ho-word-save-dialog::backdrop { background: #172d484d; }
+.ho-word-save-dialog h2 { margin: 0; font-size: 18px; }
+.ho-word-save-dialog p { margin: 10px 0 22px; }
+.ho-word-save-dialog div { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ho-word-save-dialog button {
+  padding: 6px 12px;
+  border: 1px solid #bac8d7;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: white;
+  cursor: pointer;
+}
+.ho-word-save-dialog button[data-choice="save"] { background: #285697; color: white; border-color: #285697; }
+.ho-word-save-dialog button:hover { filter: brightness(.94); }
+
+.ho-word-drafts {
+  flex: none;
+  padding: 2px 5px;
+  font: inherit;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #285697;
+  cursor: pointer;
+}
+.ho-word-drafts:hover { background: #e0eaf6; }
+.ho-word-drafts[data-failed="true"] { color: #a43119; }
+.ho-word-draft-dialog { width: min(540px, calc(100vw - 32px)); }
+.ho-word-draft-dialog label { font-weight: 600; }
+.ho-word-draft-dialog ul { list-style: none; padding: 0; max-height: 40vh; overflow: auto; }
+.ho-word-draft-dialog li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #dee5ed;
+}
+.ho-word-draft-dialog li span { flex: 1; }
+.ho-word-draft-dialog small { display: block; color: #586c84; }
+.ho-word-draft-dialog button[data-close] { color: white; background: #285697; }
+.ho-word-draft-dialog button[data-clear] { margin-right: auto; }
+.ho-word-draft-dialog button:disabled { opacity: .55; cursor: default; }
+
+.ho-word-save-as [data-act="write-original"][hidden] {
+  display: none;
+}

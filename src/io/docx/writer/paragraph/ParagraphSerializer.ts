@@ -3,7 +3,7 @@ import type { Paragraph } from "../../../../model/block/Paragraph";
 import { sameLink, type TextLink } from "../../../../model/field/TextLink";
 import { enclosedShapeSymbol } from "../../../../model/inline/EnclosedChar";
 import { sameIds, sameRevision, type RevisionMark } from "../../../../model/review/Review";
-import { tocPageLabel, type TocMark } from "../../../../model/toc/Toc";
+import { isTocStart, exportedTocPageLabel, type TocMark } from "../../../../model/toc/Toc";
 import { pxToPt } from "../../../../shared/units";
 import { escapeXml } from "../../ooxml/XmlEscape";
 import type { PartAssets } from "../package/PartAssets";
@@ -23,14 +23,18 @@ export class ParagraphSerializer {
       return paragraph.table ? this.tableSerializer().serialize(paragraph.table) : "";
     }
     const blocks = paragraph.blocks;
-    const empty = blocks.length === 1 && !blocks[0].text && !blocks[0].drawing && blocks[0].charType !== "page";
+    const empty = blocks.length === 1 && !blocks[0].text && !blocks[0].drawing && blocks[0].charType !== "page" && blocks[0].charType !== "column";
     const mark = this.runs.propertiesOf(empty ? {
       ...paragraph.paragraphMarkStyle,
       fontSizeHalfPoint: blocks[0].style.fontSizeHalfPoint, fontSizePx: blocks[0].style.fontSizePx,
     } : paragraph.paragraphMarkStyle);
     const pPr = withTrailingProperties(paragraphPropertiesXml(paragraph.attrs), mark + sectPr);
     const marks = bookmarkXml(paragraph);
-    const runs = paragraph.toc ? this.tocRuns(paragraph, paragraph.toc) : this.bodyRuns(paragraph);
+    let runs = paragraph.toc ? this.tocRuns(paragraph, paragraph.toc) : this.bodyRuns(paragraph);
+    if (paragraph.toc && paragraph.toc.role !== "end" && paragraph.tocHint?.endsToc) {
+      const next = paragraph.getNextParagraph();
+      if (!next?.toc || isTocStart(next)) runs += fieldChar("end");
+    }
     const start = paragraph.bibliography?.start ? fieldChar("begin") + instrText(" BIBLIOGRAPHY ") + fieldChar("separate") : "";
     const end = paragraph.bibliography?.end ? fieldChar("end") : "";
     return `<w:p>${pPr}${marks.start}${start}${runs}${end}${marks.end}</w:p>`;
@@ -180,7 +184,7 @@ export class ParagraphSerializer {
     if (toc.role === "start") return start + title;
     let inner = title;
     if (!toc.omitPage) {
-      const page = tocPageLabel(toc);
+      const page = exportedTocPageLabel(toc);
       const cached = `<w:r>${this.runs.propertiesOf(toc.pageStyle)}<w:t>${escapeXml(page)}</w:t></w:r>`;
       const field = toc.targetBookmark
         ? `<w:fldSimple w:instr=" PAGEREF ${escapeXml(toc.targetBookmark)} \\h ">${cached}</w:fldSimple>`

@@ -179,11 +179,12 @@ export class AnchorLayout {
       const width = table.columnWidths.reduce((sum, column) => sum + column, 0);
       const height = table.rowHeights.reduce((sum, row) => sum + row, 0);
       const anchor = table.anchorSet;
-      const next = paragraph.getNextParagraph();
-      const host = (anchor?.topFrom === "text" && next?.sectionIndex === paragraph.sectionIndex && !next.isTable ? next.lines[0] : undefined)
-        ?? this.hostLine(paragraph);
-      const { pageH, pageStart } = this.pageMetrics(host);
-      const pageIndex = Number.isFinite(pageH) ? this.pages.index(pageStart) : 0;
+      // A text-relative table follows the preceding paragraph. The following
+      // text may move during wrapping and must not move its own obstacle.
+      const host = this.hostLine(paragraph);
+      const hostTop = (host?.top ?? 0) + (anchor?.topFrom === "text" ? host?.height ?? 0 : 0);
+      const { pageH, pageStart } = this.pageMetrics(host, hostTop);
+      let pageIndex = Number.isFinite(pageH) ? this.pages.index(pageStart) : 0;
       const positioned = { width, height, anchorSet: anchor };
       const leading = table.rows[0]?.cells[0];
       // A Word table's absolute X refers to the text inset inside its leading cell.
@@ -193,7 +194,15 @@ export class AnchorLayout {
       const paperWidth = constraints.pageWidth ?? constraints.contentWidth + 2 * left;
       const x = Math.max(-left, Math.min(paperWidth - left - width,
         this.resolveX(positioned, paragraph, local, null, pageIndex) - inset));
-      const y = this.resolveY(positioned, host?.top ?? 0, pageStart, pageH, local.contentHeight, null, local);
+      let y = this.resolveY(positioned, hostTop, pageStart, pageH, local.contentHeight, null, local);
+      // Check physical slices, including repeated headers, in vertical order.
+      const occupied = placed.filter(other => (anchor?.allowOverlap === false ||
+        other.paragraph.table?.anchorSet?.allowOverlap === false) && other.x < x + width && x < other.x + other.width)
+        .flatMap(other => other.lines).sort((a, b) => a.top - b.top);
+      for (const prior of occupied) {
+        if (y < prior.top + prior.height && y + height > prior.top) y = prior.top + prior.height;
+      }
+      if (Number.isFinite(pageH)) pageIndex = Math.max(pageIndex, this.pages.index(y));
       placed.push({ paragraph, x, y, width, pageIndex, lines: this.tableLines(paragraph, x, y, height, pageH, pageIndex) });
     });
     return placed;
@@ -242,7 +251,10 @@ export class AnchorLayout {
 
   private hostLine(paragraph: Paragraph): Line | undefined {
     if (paragraph.isTable) {
-      const previous = paragraph.getPreParagraph();
+      let previous = paragraph.getPreParagraph();
+      while (previous?.isTable && previous.hasAnchor && previous.sectionIndex === paragraph.sectionIndex) {
+        previous = previous.getPreParagraph();
+      }
       if (previous?.sectionIndex !== paragraph.sectionIndex) return undefined;
       const text = previous?.lines.filter((line) => line.type !== "table");
       return text?.at(-1) ?? previous?.lines.at(-1);

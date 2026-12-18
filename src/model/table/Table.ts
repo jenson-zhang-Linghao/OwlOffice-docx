@@ -55,6 +55,14 @@ export interface TableAnchor {
   allowOverlap?: boolean;
 }
 
+/** 默认单元格内边距：左右 0.08 英寸（108 dxa），上下留 3pt（60 dxa）避免文字贴住边框。 */
+export const DEFAULT_CELL_INSETS: TableInsets = {
+  top: twipToPx(60),
+  right: twipToPx(108),
+  bottom: twipToPx(60),
+  left: twipToPx(108),
+};
+
 /** Word 文件没有另设单元格边距时的默认值。新建表格可独立设置边距。 */
 export function wordCellInsets(): TableInsets {
   return { top: 0, right: twipToPx(108), bottom: 0, left: twipToPx(108) };
@@ -89,6 +97,8 @@ export class TableRow {
   height = 0;
   header = false;
   keepOnPage = false;
+  /** Preserve the legacy-only row break setting when rebuilding a binary DOC. */
+  legacyKeepOnPageOnly = false;
   /** tblPrEx 中覆盖表级默认值的单元格边距。 */
   cellMargin?: Partial<TableInsets>;
 }

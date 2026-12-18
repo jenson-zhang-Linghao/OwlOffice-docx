@@ -1,4 +1,6 @@
 import { DOC_TABLE, Plc, type BinaryWord } from "./BinaryWord";
+import { readShape } from "./DocShapes";
+import { readAnchor } from "./DocAnchors";
 import { Drawing } from "../../model/inline/Drawing";
 import { twipToPx } from "../../shared/units";
 import { bytesToBase64, resolveImage } from "../docx/reader/drawing/RasterImage";
@@ -99,8 +101,13 @@ export async function readInlinePicture(dataStream: Uint8Array, wordStream: Uint
     const width = view.getInt16(28, true);
     const height = view.getInt16(30, true);
     const drawing = new Drawing();
-    drawing.width = Math.max(1, twipToPx(width * (view.getUint16(32, true) || 1000) / 1000));
-    drawing.height = Math.max(1, twipToPx(height * (view.getUint16(34, true) || 1000) / 1000));
+    const x = view.getUint16(32, true) || 1000;
+    const y = view.getUint16(34, true) || 1000;
+    if (x !== 1000 || y !== 1000) drawing.docPictureScale = { x, y };
+    drawing.width = Math.max(1, twipToPx(width * x / 1000));
+    drawing.height = Math.max(1, twipToPx(height * y / 1000));
+    const frame = pictureShape(shape, 0);
+    if (frame) applyTransform(drawing, frame);
     drawing.url = resolved.display;
     drawing.sourceUrl = resolved.source;
     return drawing;
@@ -124,90 +131,124 @@ function* children(container: OfficeArtRecord): Generator<OfficeArtRecord> {
   }
 }
 
-// 正文形状的 FSP.spid 对应 Spa.lid。pib 是图片库中的一基索引。
-function pictureIndex(shape: OfficeArtRecord): [number, number] | undefined {
-  let id: number | undefined;
-  let index = 0;
-  for (const item of children(shape)) {
-    const view = binaryView(item.data);
-    if (item.type === 0xf00a && item.instance === 75 && view.byteLength >= 8) id = view.getUint32(0, true);
-    if (item.type !== 0xf00b || item.instance * 6 > view.byteLength) continue;
-    for (let i = 0; i < item.instance * 6; i += 6) {
-      if (view.getUint16(i, true) === 0x4104) index = view.getUint32(i + 2, true);
-    }
-  }
-  return id !== undefined && index > 0 ? [id, index - 1] : undefined;
+interface PictureShape {
+  type: number;
+  id: number;
+  index: number;
+  flags: number;
+  properties: Map<number, number>;
+  order: number;
 }
 
-function pictureAnchor(spa: DataView): Drawing | undefined {
+// A picture frame references the picture store. Preset shapes have no pib.
+function pictureShape(shape: OfficeArtRecord, order: number): PictureShape | undefined {
+  let id: number | undefined;
+  let flags = 0, type = 0;
+  const properties = new Map<number, number>();
+  for (const item of children(shape)) {
+    const view = binaryView(item.data);
+    if (item.type === 0xf00a && view.byteLength >= 8) {
+      type = item.instance;
+      id = view.getUint32(0, true);
+      flags = view.getUint32(4, true);
+    }
+    if ((item.type !== 0xf00b && item.type !== 0xf122) || item.instance * 6 > view.byteLength) continue;
+    for (let i = 0; i < item.instance * 6; i += 6) {
+      const code = view.getUint16(i, true);
+      if (!(code & 0x8000)) properties.set(code, view.getInt32(i + 2, true));
+    }
+  }
+  const index = (properties.get(0x4104) ?? 0) - 1;
+  if (id === undefined || !type || (flags & 1) || (type === 75 && index < 0)) return;
+  return { id, type, index, flags, properties, order };
+}
+
+function pictureAnchor(spa: DataView, shape: PictureShape): Drawing | undefined {
   const left = spa.getInt32(4, true);
   const top = spa.getInt32(8, true);
   const width = spa.getInt32(12, true) - left;
   const height = spa.getInt32(16, true) - top;
-  const flags = spa.getUint16(20, true);
-  if (width <= 0 || height <= 0) return undefined;
+  if (width < 0 || height < 0 || ((!width || !height) && shape.type !== 20)) return undefined;
   const drawing = new Drawing();
   drawing.width = twipToPx(width);
   drawing.height = twipToPx(height);
   drawing.position = "anchor";
-  const wrapType = (["square", "nowrap", "square", "none", "tight", "through"] as const)[(flags >> 5) & 15];
-  drawing.anchorSet = {
-    leftFrom: ["margin", "page", "column"][(flags >> 1) & 3], left: twipToPx(left),
-    topFrom: ["margin", "page", "paragraph"][(flags >> 3) & 3], top: twipToPx(top),
-    wrapType, wrapSide: (["both", "left", "right", "largest"] as const)[(flags >> 9) & 15],
-    behind: wrapType === "none" && !!(flags & 0x4000),
-  };
+  const anchor = readAnchor(spa.getUint16(20, true), shape.properties);
+  if (!anchor.leftAlign) anchor.left = twipToPx(left);
+  if (!anchor.topAlign) anchor.top = twipToPx(top);
+  anchor.zIndex = shape.order;
+  drawing.anchorSet = anchor;
+  applyTransform(drawing, shape);
   return drawing;
 }
 
-/** 只处理正文的独立图片框。组内图形需要另做坐标变换。 */
-export async function readFloatingPictures(binary: Pick<BinaryWord, "text" | "bodyLength" | "table" | "word">): Promise<Map<number, Drawing>> {
+function applyTransform(drawing: Drawing, shape: PictureShape) {
+  if (shape.flags & 0x40) drawing.flipH = true;
+  if (shape.flags & 0x80) drawing.flipV = true;
+  const rotation = shape.properties.get(4);
+  if (rotation) drawing.rotation = rotation / 65536;
+}
+
+type PictureSource = Pick<BinaryWord, "text" | "bodyLength" | "table" | "word"> &
+  Partial<Pick<BinaryWord, "footnoteLength" | "headerLength">>;
+
+/** Grouped drawings require a separate coordinate transform. */
+export async function readFloatingPictures(binary: PictureSource): Promise<Map<number, Drawing>> {
   const result = new Map<number, Drawing>();
-  const positions = binary.table(DOC_TABLE.bodyShapes);
-  if (positions.length < 34 || (positions.length - 4) % 30) return result;
   const data = binary.table(DOC_TABLE.drawings);
   const group = readRecord(data, 0);
   if (group?.type !== 0xf000) return result;
   const store = Array.from(children(group)).find(item => item.type === 0xf001);
-  if (!store) return result;
-  const pictures = Array.from(children(store));
-  const indices = new Map<number, number>();
-  // OfficeArtContent 中的每个绘图容器前有一个正文或页眉标记。
+  const pictures = store ? Array.from(children(store)) : [];
+  const cache = new Map<number, ReturnType<typeof resolveImage> | undefined>();
   for (let at = group.end; at < data.length;) {
     const label = data[at];
     const container = readRecord(data, at + 1);
     if (container?.type !== 0xf002) break;
     at = container.end;
-    if (label !== 0) continue;
+    if (label !== 0 && label !== 1) continue;
+    // Header/footer anchors are relative to the header story, after body and footnotes.
+    const base = label ? binary.bodyLength + (binary.footnoteLength ?? 0) : 0;
+    const length = label ? binary.headerLength ?? 0 : binary.bodyLength;
+    if (!length) continue;
+    const positions = binary.table(label ? DOC_TABLE.headerShapes : DOC_TABLE.bodyShapes);
+    if (positions.length < 34 || (positions.length - 4) % 30) continue;
+    const shapes = new Map<number, PictureShape>();
     for (const block of children(container)) {
       if (block.type !== 0xf003) continue;
       for (const shape of children(block)) {
         if (shape.type !== 0xf004) continue;
-        const pair = pictureIndex(shape);
-        if (pair) indices.set(...pair);
+        const picture = pictureShape(shape, shapes.size);
+        if (picture) shapes.set(picture.id, picture);
       }
     }
-  }
-  const anchors = new Plc(positions, 26);
-  const cache = new Map<number, ReturnType<typeof resolveImage> | undefined>();
-  for (let i = 0; i < anchors.count; i++) {
-    const cp = anchors.position(i);
-    if (cp >= binary.bodyLength || binary.text.charCodeAt(cp) !== 8) continue;
-    const spa = anchors.record(i);
-    const index = indices.get(spa.getUint32(0, true));
-    if (index === undefined || !pictures[index]) continue;
-    const drawing = pictureAnchor(spa);
-    if (!drawing) continue;
-    if (!cache.has(index)) {
-      const blip = pictureRecord(pictures[index], binary.word);
-      const image = blip && await imageFromBlip(blip);
-      cache.set(index, image ? resolveImage(image.extension, bytesToBase64(image.bytes)) : undefined);
+    const anchors = new Plc(positions, 26);
+    for (let i = 0; i < anchors.count; i++) {
+      const cp = base + anchors.position(i);
+      if (cp >= base + length || binary.text.charCodeAt(cp) !== 8) continue;
+      const spa = anchors.record(i);
+      const shape = shapes.get(spa.getUint32(0, true));
+      if (!shape) continue;
+      const drawing = pictureAnchor(spa, shape);
+      if (!drawing) continue;
+      if (shape.type !== 75) {
+        drawing.shape = readShape(shape.type, shape.properties);
+        if (drawing.shape) result.set(cp, drawing);
+        continue;
+      }
+      const index = shape.index;
+      if (!pictures[index]) continue;
+      if (!cache.has(index)) {
+        const blip = pictureRecord(pictures[index], binary.word);
+        const image = blip && await imageFromBlip(blip);
+        cache.set(index, image ? resolveImage(image.extension, bytesToBase64(image.bytes)) : undefined);
+      }
+      const resolved = cache.get(index);
+      if (!resolved) continue;
+      drawing.url = resolved.display;
+      drawing.sourceUrl = resolved.source;
+      result.set(cp, drawing);
     }
-    const resolved = cache.get(index);
-    if (!resolved) continue;
-    drawing.url = resolved.display;
-    drawing.sourceUrl = resolved.source;
-    result.set(cp, drawing);
   }
   return result;
 }

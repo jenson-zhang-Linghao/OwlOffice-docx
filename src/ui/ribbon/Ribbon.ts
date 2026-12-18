@@ -1,3 +1,4 @@
+import { layoutMarkup, LayoutTools, type LayoutHost } from "./LayoutTools";
 import { currentLocale, localizedListHeading, supportedLocale, t, type Locale } from "../locale";
 import { DEMO_DOCUMENTS } from "../../demoDocuments";
 import type { BandSlot } from "../../edit/HeaderFooterCommand";
@@ -72,10 +73,12 @@ import { textBoxToolsMarkup } from "./TextBoxToolsMarkup";
 import type { WordTopBarControl, WordTopBarOptions } from "./TopBarOptions";
 
 export interface RibbonHost {
+  setBrowsing?(active: boolean): void;
   changeLocale?(locale: Locale): void;
   showDemos?: boolean;
   topBar?: WordTopBarOptions;
   view?: ViewHost;
+  pageLayout?: LayoutHost;
   references?: ReferenceHost;
   applyFormat(action: FormatAction): void;
   applyCase?(mode: CaseMode): void;
@@ -95,7 +98,8 @@ export interface RibbonHost {
   newBlank(): void;
   formatState(): RibbonState;
   openFile(): void;
-  saveFile(): void;
+  writeOriginal?(): void;
+  saveFile(format?: "doc" | "docx"): void;
   insertTable(rows?: number, cols?: number): void;
   insertCoverPage(template: CoverTemplateId): void;
   removeCoverPage(): void;
@@ -247,12 +251,13 @@ export interface RibbonState {
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 const HIGHLIGHTS = ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#0000FF", "#FF0000", "#000080", "#008080", "#008000", "#800080", "#800000", "#808000", "#808080", "#C0C0C0"];
 
-type RibbonPage = "home" | "insert" | "references" | "review" | "view" | "table" | "picture" | "band";
+type RibbonPage = "layout" | "home" | "insert" | "references" | "review" | "view" | "table" | "picture" | "band";
 
 let nextGalleryId = 0;
 
 export class Ribbon {
   private view: ViewTools;
+  private layoutTools: LayoutTools;
   private references: ReferenceTools;
   private readonly galleryId = ++nextGalleryId;
   readonly el: HTMLElement;
@@ -269,6 +274,8 @@ export class Ribbon {
   private pictureFeedbackTimer?: number;
   private alignReference: AlignReference = "margin";
   private topBar: WordTopBarOptions;
+  private readOnly = false;
+  private locked = false;
 
   constructor(host: HTMLElement, private readonly actions: RibbonHost, private readonly overlayHost = document.body) {
     this.el = host;
@@ -277,6 +284,7 @@ export class Ribbon {
     host.classList.add("ho-word-ribbon");
     host.innerHTML = this.markup();
     this.syncTopBar();
+    this.layoutTools = new LayoutTools(host, actions.pageLayout, overlayHost);
     this.view = new ViewTools(host, actions.view, overlayHost);
     this.references = new ReferenceTools(host, actions.references, overlayHost);
     host.addEventListener("mousedown", this.onMouseDown);
@@ -323,6 +331,7 @@ export class Ribbon {
     this.el.innerHTML = this.markup();
     this.syncTopBar();
     this.dialogs = createDialogs(this.overlayHost);
+    this.layoutTools = new LayoutTools(this.el, this.actions.pageLayout, this.overlayHost);
     this.view = new ViewTools(this.el, this.actions.view, this.overlayHost);
     this.references = new ReferenceTools(this.el, this.actions.references, this.overlayHost);
     this.showPage(this.page);
@@ -338,12 +347,30 @@ export class Ribbon {
     if (focusLanguage) this.el.querySelector<HTMLSelectElement>("[data-locale]")?.focus();
   }
 
+  setReadOnly(active: boolean, locked: boolean): void {
+    if (active === this.readOnly && locked === this.locked) return;
+    this.closeDrops();
+    if (active) {
+      if (!this.el.querySelector<HTMLElement>("[data-findbar]")?.hidden) this.closeFind();
+      const overlays = this.el.closest(".ho-word-app")?.querySelector(".ho-word-overlays");
+      overlays?.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
+    }
+    this.readOnly = active;
+    this.locked = locked;
+    this.syncTopBar();
+    this.showPage(this.page);
+  }
+
   setTopBar(options: WordTopBarOptions): void {
     Object.assign(this.topBar, options);
     this.syncTopBar();
   }
 
   private syncTopBar(): void {
+    this.el.querySelector<HTMLElement>(".ho-word-tabs")!.hidden = this.readOnly;
+    this.el.querySelector<HTMLElement>(".ho-word-reading-tools")!.hidden = !this.readOnly;
+    this.el.querySelector<HTMLElement>('[data-reading="edit"]')!.hidden = this.locked;
+    this.el.classList.toggle("is-reading", this.readOnly);
     const toolbar = this.el.querySelector<HTMLElement>(".ho-word-qat")!;
     let hasVisibleControl = false;
     let separator: HTMLElement | undefined;
@@ -355,7 +382,9 @@ export class Ribbon {
         continue;
       }
       const key = control.dataset.topBarControl as WordTopBarControl | undefined;
-      control.hidden = key !== undefined && this.topBar[key] === false;
+      const visible = key === "saveAs" ? this.topBar.saveAs ?? this.topBar.save : key && this.topBar[key];
+      control.hidden = key !== undefined && (visible === false ||
+        (this.readOnly && key !== "open" && key !== "print" && key !== "locale"));
       if (control.hidden) continue;
       if (separator && hasVisibleControl) separator.hidden = false;
       separator = undefined;
@@ -365,6 +394,7 @@ export class Ribbon {
   }
 
   private disposeChrome(): void {
+    this.layoutTools.destroy();
     this.view.destroy();
     this.references.destroy();
     this.el.querySelector<HTMLDialogElement>(".ho-word-review-stats[open]")?.close();
@@ -415,6 +445,15 @@ export class Ribbon {
 
   sync(revealTableLayout = false): void {
     const state = this.actions.formatState();
+    this.el.querySelector("[data-caption]")!.textContent = state.caption;
+    if (this.readOnly) {
+      const view = this.actions.view?.viewState();
+      for (const button of this.el.querySelectorAll<HTMLButtonElement>("[data-reading][aria-pressed]")) {
+        const active = button.dataset.reading === "navigation" ? view?.navigationOpen : view?.zoomMode === button.dataset.reading;
+        button.setAttribute("aria-pressed", String(!!active));
+      }
+      return;
+    }
     this.toggle("bold", state.bold);
     this.toggle("italic", state.italic);
     this.toggle("underline", state.underline);
@@ -458,10 +497,6 @@ export class Ribbon {
         Math.abs(item - state.fontSizePt) < Math.abs(best - state.fontSizePt) ? item : best,
       );
       size.value = String(nearest);
-    }
-    const caption = this.el.querySelector("[data-caption]");
-    if (caption) {
-      caption.textContent = state.caption;
     }
     const color = this.el.querySelector<HTMLElement>("[data-swatch=color]");
     if (color) {
@@ -543,6 +578,7 @@ export class Ribbon {
     if (this.page === "picture") this.syncPictureAppearance(state);
     if (this.page === "review") this.syncReview(state.hasDoc);
     if (this.page === "references") this.references.sync(state.hasDoc);
+    if (this.page === "layout") this.layoutTools.sync();
     if (this.page === "view") this.view.sync(state.hasDoc);
     this.el.querySelectorAll<HTMLElement>("[data-picture-wrap]").forEach((button) => {
       button.classList.toggle("is-on", button.dataset.pictureWrap === state.pictureWrap);
@@ -750,6 +786,22 @@ export class Ribbon {
 
   private onClick = (event: Event): void => {
     const el = event.target as HTMLElement;
+    if (this.readOnly) {
+      const action = el.closest<HTMLElement>("[data-reading]")?.dataset.reading;
+      if (action) {
+        this.closeDrops();
+        if (action === "edit" && !this.locked) this.actions.setBrowsing?.(false);
+        else if (action === "navigation") this.actions.view?.toggleNavigationPane();
+        else if (action === "find") this.openFind();
+        else if (action === "copy") this.actions.copy();
+        else if (action === "page" || action === "width") this.actions.view?.fitView(action);
+        return;
+      }
+      if (!el.closest('.ho-word-demo-drop, [data-act="open"], [data-act="print"]')) return;
+    } else if (el.closest('[data-view-action="read"]')) {
+      this.actions.setBrowsing?.(true);
+      return;
+    }
     const pictureTool = el.closest<HTMLButtonElement>("[data-picture-format]");
     if (pictureTool) {
       event.preventDefault();
@@ -1068,7 +1120,7 @@ export class Ribbon {
     }
     const tab = el.closest<HTMLElement>("[data-tab]");
     const page = tab?.dataset.tab;
-    if (page === "home" || page === "insert" || page === "references" || page === "review" || page === "view" || page === "table" || page === "picture" || page === "band") {
+    if (page === "home" || page === "insert" || page === "layout" || page === "references" || page === "review" || page === "view" || page === "table" || page === "picture" || page === "band") {
       this.closeDrops();
       this.showPage(page);
       if (page !== "home" && page !== "insert") this.sync();
@@ -1088,8 +1140,12 @@ export class Ribbon {
       this.actions.newBlank();
     } else if (act === "open") {
       this.actions.openFile();
+    } else if (act === "write-original") {
+      this.actions.writeOriginal?.();
     } else if (act === "save") {
       this.actions.saveFile();
+    } else if (act === "save-doc" || act === "save-docx") {
+      this.actions.saveFile(act === "save-doc" ? "doc" : "docx");
     } else if (act === "cut") {
       this.actions.cut();
     } else if (act === "copy") {
@@ -1246,6 +1302,7 @@ export class Ribbon {
   };
 
   private onDoubleClick = (event: MouseEvent): void => {
+    if (this.readOnly) return;
     const el = event.target as HTMLElement;
     if (!el.closest("[data-act='format-painter']")) {
       return;
@@ -1483,6 +1540,11 @@ export class Ribbon {
       set("width", state.tableWidth ? cmText(state.tableWidth) : "");
       set("height", state.rowHeight || state.height ? cmText(state.rowHeight ?? state.height) : "");
       set("rule", state.rowHeightRule);
+      set("wrap", state.floating ? "around" : "inline");
+      set("wrapGap", cmText(state.gap));
+      (form.elements.namedItem("wrap") as HTMLSelectElement).disabled = !state.canFloat;
+      (form.elements.namedItem("wrapGap") as HTMLInputElement).disabled = !state.canFloat || !state.floating;
+      set("rowBreak", state.allowSplit === undefined ? "" : state.allowSplit ? "allow" : "keep");
       const height = form.elements.namedItem("height") as HTMLInputElement;
       height.required = !(height.disabled = state.rowHeightRule === "auto");
     }
@@ -1518,6 +1580,7 @@ export class Ribbon {
       if (locale) this.actions.changeLocale?.(locale);
       return;
     }
+    if (this.readOnly) return;
     const select = event.target as HTMLInputElement | HTMLSelectElement;
     const distance = select.dataset.bandDistance;
     if (distance === "header" || distance === "footer") {
@@ -1543,6 +1606,11 @@ export class Ribbon {
       }
       select.blur();
       this.sync();
+      return;
+    }
+    if (select.matches('.ho-table-form [name="wrap"]')) {
+      const gap = select.closest("form")!.querySelector<HTMLInputElement>('[name="wrapGap"]')!;
+      gap.disabled = select.value !== "around";
       return;
     }
     if (select.matches('.ho-table-form [name="rule"]')) {
@@ -1580,7 +1648,7 @@ export class Ribbon {
       button.classList.toggle("is-on", button.dataset.tab === page);
     });
     this.el.querySelectorAll<HTMLElement>("[data-page]").forEach((panel) => {
-      panel.hidden = panel.dataset.page !== page;
+      panel.hidden = this.readOnly || panel.dataset.page !== page;
     });
   }
 
@@ -1650,7 +1718,7 @@ export class Ribbon {
 
   openFind(focusReplace = false): void {
     const bar = this.el.querySelector<HTMLElement>("[data-findbar]");
-    if (!focusReplace && this.actions.view) {
+    if ((!focusReplace || this.readOnly) && this.actions.view) {
       if (bar && !bar.hidden) this.closeFind();
       this.actions.view.openNavigationSearch();
       return;
@@ -2145,6 +2213,7 @@ export class Ribbon {
         <div class="ho-word-tabs">
           <button type="button" data-tab="home" class="is-on">${t("开始")}</button>
           <button type="button" data-tab="insert">${t("插入")}</button>
+          <button type="button" data-tab="layout">${t("布局")}</button>
           <button type="button" data-tab="references">${t("引用")}</button>
           <button type="button" data-tab="review">${t("审阅")}</button>
           <button type="button" data-tab="view">${t("视图")}</button>
@@ -2152,25 +2221,45 @@ export class Ribbon {
           <button type="button" data-tab="picture" hidden>${t("图片工具")}</button>
           <button type="button" data-tab="band" hidden>${t("页眉页脚")}</button>
         </div>
+        <div class="ho-word-reading-tools" hidden>
+          <strong>${RibbonIcons.eyeOpen}${t("浏览模式")}</strong>
+          <button type="button" data-reading="edit" title="${t("返回编辑")}" aria-label="${t("返回编辑")}">${RibbonIcons.edit}</button>
+          <button type="button" data-reading="navigation" aria-pressed="false" title="${t("导航窗格")}" aria-label="${t("导航窗格")}">${RibbonIcons.navigation}</button>
+          <button type="button" data-reading="find" title="${t("查找")}" aria-label="${t("查找")}">${RibbonIcons.find}</button>
+          <button type="button" data-reading="copy" title="${t("复制")}" aria-label="${t("复制")}">${RibbonIcons.copy}</button>
+          <button type="button" data-reading="page" aria-pressed="false" title="${t("单页")}" aria-label="${t("单页")}">${RibbonIcons.page}</button>
+          <button type="button" data-reading="width" aria-pressed="false" title="${t("页宽")}" aria-label="${t("页宽")}">${RibbonIcons.width}</button>
+        </div>
         <div class="ho-word-qat">
-          <button type="button" data-top-bar-control="undo" data-act="undo" title="${t("撤销 (Ctrl+Z)")}">${t("撤销")}</button>
-          <button type="button" data-top-bar-control="redo" data-act="redo" title="${t("重做 (Ctrl+Y)")}">${t("重做")}</button>
+          <button type="button" data-top-bar-control="undo" data-act="undo" title="${t("撤销 (Ctrl+Z)")}" aria-label="${t("撤销")}">${RibbonIcons.undo}</button>
+          <button type="button" data-top-bar-control="redo" data-act="redo" title="${t("重做 (Ctrl+Y)")}" aria-label="${t("重做")}">${RibbonIcons.redo}</button>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-top-bar-control="new" data-act="new" title="${t("新建")}">${t("新建")}</button>
-          <button type="button" data-top-bar-control="open" data-act="open" title="${t("打开")}">${t("打开")}</button>
+          <button type="button" data-top-bar-control="new" data-act="new" title="${t("新建")}" aria-label="${t("新建")}">${RibbonIcons.new}</button>
+          <button type="button" data-top-bar-control="open" data-act="open" title="${t("打开")}" aria-label="${t("打开")}">${RibbonIcons.open}</button>
           ${this.actions.showDemos ? `<div class="ho-word-drop ho-word-demo-drop">
-            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}">${t("示例")}${RibbonIcons.chevronDown}</button>
+            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="ho-word-demo-menu-${this.galleryId}" title="${t("示例")}" aria-label="${t("示例")}">${RibbonIcons.demo}${RibbonIcons.chevronDown}</button>
             <nav class="ho-word-outline-menu ho-word-demo-menu" id="ho-word-demo-menu-${this.galleryId}" aria-label="${t("在新标签页打开示例")}">
               ${DEMO_DOCUMENTS.map(({ id, title }) => `<a href="?demo=${id}&amp;lang=${currentLocale()}" target="_blank" rel="noopener">${t(title)}</a>`).join("")}
             </nav>
           </div>` : ""}
-          <button type="button" data-top-bar-control="save" data-act="save" title="${t("保存")}">${t("保存")}</button>
+          <button type="button" data-top-bar-control="save" data-act="save" title="${t("保存")}" aria-label="${t("保存")}">${RibbonIcons.save}</button>
+          <div class="ho-word-drop ho-word-save-as" data-top-bar-control="saveAs">
+            <button type="button" data-drop-toggle aria-expanded="false" aria-controls="save-as-${this.galleryId}" aria-label="${t("另存为")}" title="${t("另存为")}">${RibbonIcons.chevronDown}</button>
+            <div class="ho-word-outline-menu ho-word-demo-menu" id="save-as-${this.galleryId}">
+              ${this.actions.writeOriginal ? `<button type="button" data-act="write-original" hidden>${t("写回原文件…")}</button>` : ""}
+              <button type="button" data-act="save-docx">${t("另存为")} DOCX</button>
+              <button type="button" data-act="save-doc">${t("另存为")} DOC (97–2003)</button>
+            </div>
+          </div>
           <span class="ho-word-qat-split"></span>
-          <button type="button" data-top-bar-control="print" data-act="print" title="${t("打印 (Ctrl+P)")}">${t("打印")}</button>
-          ${this.actions.changeLocale ? `<select data-top-bar-control="locale" data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
-            <option value="zh-CN" lang="zh-CN" ${currentLocale() === "zh-CN" ? "selected" : ""}>简体中文</option>
-            <option value="en" lang="en" ${currentLocale() === "en" ? "selected" : ""}>English</option>
-          </select>` : ""}
+          <button type="button" data-top-bar-control="print" data-act="print" title="${t("打印 (Ctrl+P)")}" aria-label="${t("打印")}">${RibbonIcons.print}</button>
+          ${this.actions.changeLocale ? `<label data-top-bar-control="locale">
+            ${RibbonIcons.locale}
+            <select data-locale aria-label="${t("界面语言")}" title="${t("界面语言")}">
+              <option value="zh-CN" lang="zh-CN" ${currentLocale() === "zh-CN" ? "selected" : ""}>简体中文</option>
+              <option value="en" lang="en" ${currentLocale() === "en" ? "selected" : ""}>English</option>
+            </select>
+          </label>` : ""}
         </div>
         <div class="ho-word-caption" data-caption>${t("空文档")}</div>
       </div>
@@ -2315,6 +2404,7 @@ export class Ribbon {
           <div class="ho-word-group-body ho-word-insert">${this.textBoxMarkup()}</div>
         </section>
       </div>
+      ${layoutMarkup()}
       ${referenceMarkup()}
       ${reviewMarkup()}
       ${viewMarkup()}

@@ -521,6 +521,10 @@ button.ho-word-comment-card:not(:disabled):hover,
   overflow-wrap: anywhere;
 }
 
+.ho-word-comment-draft[hidden] {
+  display: none;
+}
+
 .ho-word-comment-draft {
   gap: 8px;
   border-left-color: #356baa;

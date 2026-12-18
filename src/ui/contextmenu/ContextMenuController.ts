@@ -46,6 +46,7 @@ const OUTLINE: Partial<Record<ContextMenuAction, OutlineAction>> = {
 };
 
 export interface ContextMenuHost {
+  isReadOnly?(): boolean;
   selection: Selection;
   hitClient(clientX: number, clientY: number): CaretPos | null;
   flowOwner?(pos: CaretPos): { document: Document; story: StoryRef } | null;
@@ -148,11 +149,13 @@ export class ContextMenuController {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.menu.isOpen()) {
+      event.preventDefault();
       this.menu.hide();
     }
   };
 
   private state(kind: ContextMenuKind, canEdit: boolean): ContextMenuState {
+    if (this.host.isReadOnly?.()) return { canEdit, readOnly: true };
     return {
       canEdit,
       table: kind === "table" ? (this.host.tableMenuState?.() ?? undefined) : undefined,
@@ -174,6 +177,7 @@ export class ContextMenuController {
   }
 
   private async run(action: ContextMenuAction): Promise<void> {
+    if (this.host.isReadOnly?.() && action !== "copy" && action !== "find") return;
     if (action === "copy") {
       void this.host.copy();
       return;

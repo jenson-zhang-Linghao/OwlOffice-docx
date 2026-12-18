@@ -5,31 +5,40 @@ const CORNER_MARK = 20;
 const CORNER_COLOR = "#8B0000";
 
 export class PagePainter {
-  paint(draw: Draw, setup: PageSetup, x: number, y: number, _pageIndex = 0): void {
+  paint(draw: Draw, setup: PageSetup, x: number, y: number, _pageIndex = 0, showCorners = true): void {
     draw.save();
     draw.translate(x, y);
     draw.setFill("#ffffff");
     draw.fillRect(0, 0, setup.width, setup.height);
-    this.paintCorners(draw, setup);
+    if (showCorners) this.paintCorners(draw, setup);
     draw.restore();
   }
 
   paintGrid(draw: Draw, setup: PageSetup, x: number, y: number): void {
     const left = x + setup.contentLeft();
-    const right = x + setup.contentRight();
-    const top = y + setup.contentTop();
-    const bottom = y + setup.contentBottom();
-    const step = 20;
+    const origin = y + setup.contentTop();
     draw.save();
     draw.setStroke("#e5eaf0", 0.7);
     draw.beginPath();
-    for (let column = left; column <= right; column += step) {
-      draw.moveTo(column, top);
-      draw.lineTo(column, bottom);
-    }
-    for (let row = top; row <= bottom; row += step) {
-      draw.moveTo(left, row);
-      draw.lineTo(right, row);
+    const bands = setup.gridBands ?? [{ top: 0, bottom: setup.contentHeight }];
+    for (const band of bands) {
+      const top = origin + band.top, bottom = origin + band.bottom;
+      const dx = Math.max(1, band.x || 20), dy = Math.max(1, band.y || 20);
+      const widths = band.columns?.widths ?? [setup.contentWidth];
+      for (const [i, width] of widths.entries()) {
+        const start = left + (band.columns?.offsets[i] ?? 0);
+        const right = start + width;
+        if (band.x || !band.y) {
+          for (let column = start; column <= right; column += dx) {
+            draw.moveTo(column, top);
+            draw.lineTo(column, bottom);
+          }
+        }
+        for (let row = top; row <= bottom; row += dy) {
+          draw.moveTo(start, row);
+          draw.lineTo(right, row);
+        }
+      }
     }
     draw.stroke();
     draw.restore();

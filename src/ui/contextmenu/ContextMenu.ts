@@ -27,9 +27,13 @@ export class ContextMenu {
     host.appendChild(this.el);
   }
 
-  detach(): void {
+  dismiss(): void {
     this.finishPrompt?.(null);
     this.hide();
+  }
+
+  detach(): void {
+    this.dismiss();
     this.el.remove();
   }
 

@@ -63,8 +63,9 @@ export class SelectionText {
     return rows.map((row) => row.join("\t")).join("\n");
   }
 
-  cellContentRange(cell: TableCell): SelRange {
+  cellContentRange(cell: TableCell, headerCopy?: number): SelRange {
     const story: StoryRef = { slot: "cell", cell };
+    if (headerCopy) story.headerCopy = headerCopy;
     const head = cell.document.words.head;
     const tail = cell.document.words.tail;
     if (!head) {

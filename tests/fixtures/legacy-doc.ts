@@ -1,5 +1,5 @@
 /** Minimal Word binary file with a regular WordDocument stream and a mini-stream 0Table. */
-export function legacyDocFixture(): ArrayBuffer {
+export function legacyDocFixture(storage?: "Macros" | "ObjectPool"): ArrayBuffer {
   const sectorSize = 512;
   const end = 0xfffffffe;
   const free = 0xffffffff;
@@ -45,7 +45,12 @@ export function legacyDocFixture(): ArrayBuffer {
   }
   const root = entry(0, "Root Entry", 5, 3, 512);
   const main = entry(1, "WordDocument", 2, 4, 4096);
-  entry(2, "0Table", 2, 0, 464);
+  const tableEntry = entry(2, "0Table", 2, 0, 464);
+  // An empty storage is enough to test detection. Never include executable code.
+  if (storage) {
+    entry(3, storage, 1, 0, 0);
+    u32(tableEntry + 72, 3);
+  }
   u32(root + 76, 1);
   u32(main + 68, 2);
   bytes.fill(0xff, sector(2), sector(2) + sectorSize);

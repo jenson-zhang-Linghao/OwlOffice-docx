@@ -28,6 +28,7 @@ export interface InputHost extends EditContext {
   caretWorld(): CaretBox | null;
   onSelectionChange(): void;
   requestSave(): void;
+  scrollForReading?(key: string, shift: boolean): boolean;
   copy(): Promise<void> | void;
   cut(): Promise<void> | void;
   paste(data?: DataTransfer | null): Promise<void> | void;
@@ -72,6 +73,14 @@ export class InputController {
     this.el.remove();
   }
 
+  setReadOnly(active: boolean): void {
+    this.el.readOnly = active;
+    this.el.value = "";
+    this.composing = this.skipInput = false;
+    this.clearPending();
+    this.resetColumn();
+  }
+
   resetColumn(): void {
     this.preferredX = null;
   }
@@ -104,10 +113,11 @@ export class InputController {
   }
 
   private onCompositionStart = (): void => {
-    this.composing = true;
+    this.composing = !this.el.readOnly;
   };
 
   private onCompositionEnd = (event: CompositionEvent): void => {
+    if (this.el.readOnly) return;
     this.composing = false;
     this.skipInput = true;
     const text = event.data || this.el.value;
@@ -119,6 +129,7 @@ export class InputController {
   };
 
   private onPaste = (event: ClipboardEvent): void => {
+    if (this.el.readOnly) return event.preventDefault();
     if (this.composing) {
       return;
     }
@@ -130,6 +141,10 @@ export class InputController {
   };
 
   private onInput = (): void => {
+    if (this.el.readOnly) {
+      this.el.value = "";
+      return;
+    }
     if (this.composing) {
       return;
     }
@@ -147,6 +162,24 @@ export class InputController {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (this.el.readOnly) {
+      const key = event.key;
+      if (event.ctrlKey || event.metaKey) {
+        if (key.toLowerCase() === "c" && !event.shiftKey) {
+          event.preventDefault();
+          void this.host.copy();
+        } else if (["x", "v", "s", "z", "y", "b", "i", "u"].includes(key.toLowerCase())) {
+          event.preventDefault();
+        }
+      } else if (event.shiftKey && (key.startsWith("Arrow") || VERTICAL_KEYS.has(key) || key === "Home" || key === "End")) {
+        event.preventDefault();
+        this.moveCaret(key, true);
+      } else if (this.host.scrollForReading?.(key, event.shiftKey) ||
+          key === "Backspace" || key === "Delete" || key === "Enter" || key.length === 1) {
+        event.preventDefault();
+      }
+      return;
+    }
     if (this.composing) {
       return;
     }
@@ -323,7 +356,9 @@ export class InputController {
       const anchor = selection.flow?.anchor ?? selection.primaryRange()?.start ?? pos;
       const anchorOwner = this.host.flowOwner?.(anchor);
       const nextOwner = this.host.flowOwner?.(next);
-      if (anchorOwner && nextOwner && anchorOwner.document === nextOwner.document) {
+      if (anchor.story.slot === "cell" && anchor.story.headerCopy && next.story.slot === "cell" && anchor.story.cell === next.story.cell && !selection.flow) {
+        selection.extendInStory(next, "text");
+      } else if (anchorOwner && nextOwner && anchorOwner.document === nextOwner.document) {
         selection.setFlow(anchor, next);
       } else {
         selection.extendInStory(next, "text");
@@ -404,7 +439,9 @@ export class InputController {
     }
     const nextIndex = reverse ? index - 1 : index + 1;
     if (nextIndex >= 0 && nextIndex < cells.length) {
-      this.focusTableCell(cells[nextIndex]);
+      const next = cells[nextIndex];
+      const copy = pos?.story.slot === "cell" && table.rows[next.rowIndex]?.header ? pos.story.headerCopy : undefined;
+      this.focusTableCell(next, copy);
       return true;
     }
     if (reverse) {
@@ -423,16 +460,17 @@ export class InputController {
     return true;
   }
 
-  private focusTableCell(cell: TableCell): void {
+  private focusTableCell(cell: TableCell, headerCopy?: number): void {
     if (cell.document.words.length === 0) {
       new WordStreamBuilder().buildStoryOnly(cell.document);
     }
     const story: StoryRef = { slot: "cell", cell };
+    if (headerCopy) story.headerCopy = headerCopy;
     const head = cell.document.words.head;
     if (head?.data.kind === "table") {
       this.host.selection.collapse(new CaretPos(story, head, false));
     } else {
-      const range = this.selectionText.cellContentRange(cell);
+      const range = this.selectionText.cellContentRange(cell, headerCopy);
       if (range.collapsed()) {
         this.host.selection.collapse(range.start);
       } else {

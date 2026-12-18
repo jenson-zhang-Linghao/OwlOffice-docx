@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Document } from "../../src/model/document/Document";
 import { Table, TableCell, TableRow } from "../../src/model/table/Table";
-import { borderFrame } from "../../src/render/table/TableBorderPainter";
+import type { Draw } from "../../src/render/canvas/Draw";
+import { borderFrame, TableBorderPainter } from "../../src/render/table/TableBorderPainter";
 import { TableBorderResolve } from "../../src/render/table/TableBorderResolve";
 import type { TableCellBox } from "../../src/render/table/TableGeometry";
 
@@ -67,6 +68,23 @@ describe("跨页边框", () => {
 
 describe("TableBorderResolve", () => {
   const resolve = new TableBorderResolve();
+
+  it("双线和三线分别绘制平行线，点划线保留间隔", () => {
+    const grid = table(1, 1);
+    grid.borders = { top: { type: "double", size: "24" }, bottom: { type: "triple", size: "30" } };
+    const ys: number[] = [];
+    const draw = {
+      ctx: {}, setStroke() {}, save() {}, restore() {}, setLineDash() {}, beginPath() {},
+      moveTo(_x: number, y: number) { ys.push(y); }, lineTo() {}, stroke() {},
+    } as unknown as Draw;
+    new TableBorderPainter().paintEdges(draw, { cell: grid.rows[0].cells[0], x: 0, y: 0, width: 80, height: 30 }, grid);
+    expect(ys).toHaveLength(5);
+    expect(new Set(ys).size).toBe(5);
+    expect(ys.filter(y => y < 5)).toHaveLength(2);
+    expect(ys.filter(y => y > 25)).toHaveLength(3);
+    expect(resolve.dash({ type: "dotDash" })).toEqual([3, 2, 1, 2]);
+    expect(resolve.dash({ type: "dotDotDash" })).toEqual([3, 2, 1, 2, 1, 2]);
+  });
 
   it("无显式边框时用 0.5 磅默认格线", () => {
     const grid = table(1, 1);

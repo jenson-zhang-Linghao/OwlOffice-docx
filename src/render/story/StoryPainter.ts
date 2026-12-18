@@ -619,7 +619,7 @@ export class StoryPainter {
   }
 
   private paintTabLeader(draw: Draw, word: Word, line: Line, x: number, top: number): void {
-    const leader = tabLeader(line, word.left + word.kernedWidth);
+    const leader = word.tabLeader;
     if (!leader || word.kernedWidth < 4) {
       return;
     }
@@ -814,17 +814,6 @@ function shadeColor(shading: ParagraphShading | undefined): string | null {
     return null;
   }
   return fill.startsWith("#") ? fill : `#${fill}`;
-}
-
-function tabLeader(line: Line, stopX: number): string | undefined {
-  const stops = line.paragraph?.attrs.tabs ?? [];
-  let leader: string | undefined;
-  for (const stop of stops) {
-    if (stop.posPx <= stopX + 0.5) {
-      leader = stop.leader;
-    }
-  }
-  return leader;
 }
 
 function leaderMark(leader: string): string {

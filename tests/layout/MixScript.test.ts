@@ -277,6 +277,39 @@ describe("两端对齐的中西文", () => {
     expect(first("《甲乙丙丁戊", 64).getWord(0)?.kernedWidth).toBe(14);
   });
 
+  it("段尾一个汉字可用多个标点的留白，正文和绕排行为一致", () => {
+    const document = doc("甲，乙，丙丁。");
+    document.characterSpacingControl = "compressPunctuation";
+    const attrs = document.paragraphs.head!.data.attrs;
+    attrs.textAlign = "both";
+    const constraints = {
+      contentWidth: 74, contentHeight: 800,
+      measurer: { measure: () => 14, inkBounds: () => ({ left: 0, right: 5 }) },
+    };
+    const engine = new StoryLayout();
+    const lines = engine.layout(document, constraints);
+    expect(lineText(lines[0])).toBe("甲，乙，丙丁。");
+    expect(lines[0].getWord(1)?.kernedWidth).toBeCloseTo(9);
+    expect(lines[0].getWord(3)?.kernedWidth).toBeCloseTo(9);
+    expect(lineText(new WrapFlow().reflow(document, [], [], constraints).lines[0])).toBe("甲，乙，丙丁。");
+    attrs.overflowPunct = "0";
+    expect(lineText(engine.layout(document, constraints)[0])).toBe("甲，乙，丙");
+    attrs.overflowPunct = "1";
+    const narrow = engine.layout(document, { ...constraints, contentWidth: 69 });
+    expect(lineText(narrow[0])).toBe("甲，乙，丙");
+  });
+
+  it("行中不能既挤压前面的逗号又悬挂下一处逗号", () => {
+    const document = doc("甲，乙丙丁，戊己");
+    document.characterSpacingControl = "compressPunctuation";
+    document.paragraphs.head!.data.attrs.textAlign = "both";
+    const constraints = { contentWidth: 65, contentHeight: 800,
+      measurer: { measure: () => 14, inkBounds: () => ({ left: 0, right: 5 }) } };
+    const lines = new StoryLayout().layout(document, constraints);
+    expect(lineText(lines[0])).toBe("甲，乙丙");
+    expect(lineText(new WrapFlow().reflow(document, [], [], constraints).lines[0])).toBe("甲，乙丙");
+  });
+
   it("正文允许行末悬挂一个标点，关闭后遵守行首禁则", () => {
     const document = doc("正文这里词，后面有文字");
     document.characterSpacingControl = "compressPunctuation";

@@ -17,6 +17,18 @@ function ribbonIcon(body: string): string {
 }
 
 export const RibbonIcons = {
+  undo: ribbonIcon('<path d="M7 3 2 8l5 5M3 8h9a5 5 0 0 1 5 5v3"/>'),
+  redo: ribbonIcon('<path d="M13 3l5 5-5 5M17 8H8a5 5 0 0 0-5 5v3"/>'),
+  new: ribbonIcon('<path d="M11 18H4V2h8l4 4v4M12 2v5h4M15 12v6m-3-3h6"/>'),
+  open: ribbonIcon('<path d="M2 16V4h6l2 2h6v3M2 16l3-7h13l-3 7Z"/>'),
+  save: ribbonIcon('<path d="M3 2h11l3 3v13H3ZM6 2v6h7V2M6 18v-7h8v7"/>'),
+  print: ribbonIcon('<path d="M5 7V2h10v5M5 14H2V7h16v7h-3M5 11h10v7H5ZM15 9h.1"/>'),
+  demo: ribbonIcon('<path d="M2 3h6v6H2ZM12 3h6v6h-6ZM2 12h6v6H2Zm10 0h6v6h-6Z"/>'),
+  edit: ribbonIcon('<path d="m3 13 11-11 4 4L7 17l-5 1Zm9-9 4 4"/>'),
+  navigation: ribbonIcon('<path d="M2 3h16v14H2ZM8 3v14M4 7h2M4 10h2"/>'),
+  page: ribbonIcon('<path d="M4 2h12v16H4ZM7 6h6M7 9h6M7 12h4"/>'),
+  width: ribbonIcon('<path d="M2 3v14M18 3v14M5 10h10M8 7l-3 3 3 3m4-6 3 3-3 3"/>'),
+  locale: ribbonIcon('<circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/>'),
   paste: ribbonIcon(
     `<path d="M6.2 4.5H5a1.5 1.5 0 0 0-1.5 1.5v10.2A1.5 1.5 0 0 0 5 17.7h10a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 15 4.5h-1.2"/>
      <path d="M6.7 3.9h1.5a1.8 1.8 0 0 1 3.6 0h1.5v2.7H6.7z" fill="#e7effa" stroke="${ACCENT}"/>

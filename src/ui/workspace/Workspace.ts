@@ -1,3 +1,5 @@
+import { columnGeometry } from "../../layout/page/Columns";
+import { columnSpace, PageLayoutCommand, dimensions, type PagePatch } from "../../edit/PageLayoutCommand";
 import { DEFAULT_LOCALE, supportedLocale, t, type Locale } from "../locale";
 import { BandEditors } from "../../editor/BandEditors";
 import { BodyEditor } from "../../editor/BodyEditor";
@@ -11,7 +13,8 @@ import { Paragraph } from "../../model/block/Paragraph";
 import { Document } from "../../model/document/Document";
 import type { CoverTemplateId } from "../../model/document/CoverPage";
 import type { HeaderFooterType } from "../../model/document/DocumentKind";
-import { fieldValues, formatPageNumber, labelPages, type PageLabel, type PageNumberField } from "../../model/document/PageLabel";
+import { normalSize } from "../../layout/line/FontGrid";
+import { assignSections, fieldValues, formatPageNumber, labelPages, type PageLabel, type PageNumberField } from "../../model/document/PageLabel";
 import { Section } from "../../model/document/Section";
 import { WordStreamBuilder } from "../../model/flatten/WordStreamBuilder";
 import type { Drawing } from "../../model/inline/Drawing";
@@ -175,7 +178,8 @@ export class Workspace {
   readonly viewport: Viewport;
   readonly pageSetup: PageSetup;
   readonly selection = new Selection();
-  readonly history = new History();
+  private readOnly = false;
+  readonly history = new History(() => !this.readOnly, () => this.notifyUi());
   readonly mutator = new Mutator();
   readonly clipboard = new Clipboard();
   pageCount = 1;
@@ -461,6 +465,7 @@ export class Workspace {
     this.tableResize.attach(this.root);
     this.root.addEventListener("dblclick", this.onDoubleClick);
     this.contextMenu = new ContextMenuController({
+      isReadOnly: () => this.readOnly,
       selection: this.selection,
       hitClient: (x, y) => this.hitClient(x, y),
       flowOwner: (pos) => this.flowOwner(pos),
@@ -856,6 +861,7 @@ export class Workspace {
   }
 
   async cut(): Promise<void> {
+    if (this.readOnly) return;
     const picture = this.selectedPicture();
     if (picture) {
       if (!picture.drawing.shape?.text) {
@@ -872,6 +878,7 @@ export class Workspace {
   }
 
   async paste(data?: DataTransfer | null): Promise<void> {
+    if (this.readOnly) return;
     const offered = payloadFromData(data);
     if (offered && !offered.empty) {
       this.history.do(new InsertCommand(this, offered));
@@ -1059,7 +1066,7 @@ export class Workspace {
       }
       return;
     }
-    const option = action.type === "align" || action.type === "margins" || action.type === "repeat-header" || action.type === "direction"
+    const option = action.type === "properties" || action.type === "align" || action.type === "margins" || action.type === "repeat-header" || action.type === "direction"
       ? action.type : undefined;
     const before = snapTableMetrics(target.table, option);
     const width = this.relayout.constraints(target.story).contentWidth;
@@ -1116,6 +1123,7 @@ export class Workspace {
   }
 
   beginComment(): void {
+    if (this.readOnly) return;
     if (this.commentDraft) {
       this.commentMargin.focusDraft();
       return;
@@ -1134,6 +1142,7 @@ export class Workspace {
   }
 
   private submitCommentDraft(text: string): boolean {
+    if (this.readOnly) return false;
     const draft = this.commentDraft;
     const model = this.body?.document;
     if (!draft || !model) return false;
@@ -1202,13 +1211,14 @@ export class Workspace {
   }
 
   toggleTrackRevisions(): void {
+    if (this.readOnly) return;
     const document = this.body?.document;
     if (!document) return;
     document.trackRevisions = !document.trackRevisions;
     this.typingRevision = undefined;
     this.invalidateFind();
     this.paintSelection();
-    this.notifyStatus("view");
+    this.notifyStatus("content");
     this.input.focus();
     for (const handler of this.uiListeners) handler();
   }
@@ -1613,6 +1623,12 @@ export class Workspace {
     this.history.do(new InsertReferenceField(this, caret, text, field, field));
   }
 
+  insertColumnBreak(): void {
+    if (!this.pageLayoutState()?.canBreak) return;
+    this.history.do(new InsertObjectCommand(this, { type: "pageBreak", kind: "column" }));
+    this.notifyUi();
+  }
+
   insertPageBreak(): void {
     if (!this.body?.document) {
       return;
@@ -1677,6 +1693,7 @@ export class Workspace {
   }
 
   async insertPictureFile(file: File): Promise<void> {
+    if (this.readOnly) return;
     const model = this.body?.document;
     if (!model) return;
     try {
@@ -1725,7 +1742,7 @@ export class Workspace {
     try {
       const setup = this.pageSetup.at(this.pageAtWorld(hit.y));
       const image = await drawingFromFile(file, setup.contentWidth, setup.contentHeight);
-      if (hit.drawing.url !== original || !this.pictureStillThere(hit)) return false;
+      if (this.readOnly || hit.drawing.url !== original || !this.pictureStillThere(hit)) return false;
       this.commitPictureChange(hit, () => {
         const { drawing } = hit;
         const crop = centeredPictureCrop(image.width, image.height, drawing.width / drawing.height);
@@ -1747,7 +1764,7 @@ export class Workspace {
     const original = hit.drawing.url;
     try {
       const url = await editPicturePixels(hit.drawing, action);
-      if (!url || hit.drawing.url !== original || !this.pictureStillThere(hit)) return false;
+      if (this.readOnly || !url || hit.drawing.url !== original || !this.pictureStillThere(hit)) return false;
       this.commitPictureChange(hit, () => {
         hit.drawing.url = url;
         hit.drawing.sourceUrl = url;
@@ -1863,9 +1880,55 @@ export class Workspace {
     this.notifyUi();
   }
 
+  setReadOnly(active: boolean, focus = false): void {
+    if (active === this.readOnly) return;
+    this.readOnly = active;
+    this.input.setReadOnly(active);
+    this.contextMenu.menu.dismiss();
+    this.commentMargin.hideDraft(active);
+    if (active) {
+      // A drag can already have changed the preview before its undo command exists.
+      this.pictureTransform.detach();
+      this.tableResize.detach();
+      this.textBoxDraw.cancel();
+      this.tableDraw.cancel();
+      this.cancelFormatPainter();
+      this.setFocusMode(false);
+      this.closeBand();
+      this.setSelectionPaneOpen(false);
+    } else {
+      this.pictureTransform.attach(this.root);
+      this.tableResize.attach(this.root);
+    }
+    this.syncShowMarks();
+    this.syncRulerVisibility();
+    this.resizeViewport();
+    this.notifyUi();
+    if (focus) this.input.focus();
+  }
+
+  scrollForReading(key: string, shift: boolean): boolean {
+    if (!this.readOnly) return false;
+    const page = Math.max(1, this.root.clientHeight - 36);
+    switch (key) {
+      case "Home": this.root.scrollTop = 0; break;
+      case "End": this.root.scrollTop = this.root.scrollHeight; break;
+      case "ArrowUp": this.root.scrollTop -= 40; break;
+      case "ArrowDown": this.root.scrollTop += 40; break;
+      case "ArrowLeft": this.root.scrollLeft -= 40; break;
+      case "ArrowRight": this.root.scrollLeft += 40; break;
+      case "PageUp": this.root.scrollTop -= page; break;
+      case "PageDown": this.root.scrollTop += page; break;
+      case " ": this.root.scrollTop += shift ? -page : page; break;
+      default: return false;
+    }
+    return true;
+  }
+
   viewState() {
     return {
       navigationOpen: this.navigationPane.isOpen(),
+      readOnly: this.readOnly,
       focusMode: this.focusMode,
       ruler: this.showRuler,
       grid: this.showPageGrid,
@@ -1911,7 +1974,7 @@ export class Workspace {
   }
 
   private syncRulerVisibility(): void {
-    const visible = this.showRuler && !this.focusMode;
+    const visible = this.showRuler && !this.focusMode && !this.readOnly;
     this.stageFrame.classList.toggle("has-rulers", visible);
     this.ruler.setVisible(visible);
   }
@@ -2256,6 +2319,7 @@ export class Workspace {
   };
 
   private openBand(slot: BandSlot, page: number, point?: { x: number; y: number }): void {
+    if (this.readOnly) return;
     const document = this.body?.document;
     if (!document || page < 0 || page >= this.pageCount) return;
     if (!this.bandEdit) this.bandReturn = this.selection.caret() ?? undefined;
@@ -2602,6 +2666,7 @@ export class Workspace {
   }
 
   private commitPictureChange(hit: PictureBox, mutate: () => void): void {
+    if (this.readOnly) return;
     const before = snapPicture(hit.drawing);
     mutate();
     const after = snapPicture(hit.drawing);
@@ -2706,12 +2771,12 @@ export class Workspace {
 
   private syncShowMarks(): void {
     if (this.body) {
-      this.body.showMarks = this.showMarks;
+      this.body.showMarks = this.showMarks && !this.readOnly;
     }
     for (const story of this.stories()) {
       const editor = this.editorOf(story.story);
       if (editor) {
-        editor.showMarks = this.showMarks;
+        editor.showMarks = this.showMarks && !this.readOnly;
       }
     }
   }
@@ -2910,7 +2975,7 @@ export class Workspace {
     if (this.body?.document !== model) {
       return;
     }
-    printImages(this.renderPrintImages(), this.pageSetup);
+    await printImages(this.renderPrintImages(), this.pageSetup);
   }
 
   findNext(query: FindQuery): FindStatus {
@@ -3009,8 +3074,8 @@ export class Workspace {
     const range = visiblePageRange(pageSetup, this.pageCount, top, bottom);
     this.beginWorldPaint(draw);
     for (let i = range.start; i < range.end; i += 1) {
-      this.painter.paint(draw, pageSetup.at(i), origins[i].x, origins[i].y, i);
-      if (this.showPageGrid) this.painter.paintGrid(draw, pageSetup.at(i), origins[i].x, origins[i].y);
+      this.painter.paint(draw, pageSetup.at(i), origins[i].x, origins[i].y, i, !this.readOnly);
+      if (!this.readOnly && this.showPageGrid) this.painter.paintGrid(draw, pageSetup.at(i), origins[i].x, origins[i].y);
     }
     if (!this.bandEdit || this.bandBodyVisible) {
       this.body?.paintOnPages(origins, this.pageLabels, draw, range);
@@ -3041,9 +3106,9 @@ export class Workspace {
     const hit = this.navigationSearch ? this.findHits[this.findIndex] : undefined;
     if (!this.bandEdit) this.findPainter.paint(draw, this.navigationSearch ? hit ? [hit] : [] : this.findHits, ctx);
     this.selectionPainter.paint(draw, this.selection, ctx);
-    if (!this.bandEdit) this.selectionPainter.paintTableHandles(draw, ctx);
+    if (!this.readOnly && !this.bandEdit) this.selectionPainter.paintTableHandles(draw, ctx);
     const picture = this.pictureMovePreview ?? this.selectedPicture();
-    if (picture) {
+    if (picture && !this.readOnly) {
       this.selectionPainter.paintPictureHandles(draw, picture);
       this.caret.el.hidden = true;
     }
@@ -3067,7 +3132,7 @@ export class Workspace {
       draw.stroke();
     }
     draw.restore();
-    if (!picture && !this.textBoxDraw.direction) {
+    if (!this.readOnly && !picture && !this.textBoxDraw.direction) {
       this.caret.sync(this.selection, ctx, this.viewport);
     } else {
       this.caret.el.hidden = true;
@@ -3100,8 +3165,10 @@ export class Workspace {
   }
 
   private applyRulerIndent(marker: IndentMarker, position: number): void {
-    if (!this.rulerParagraph()) return;
-    const { contentWidth: width, leftMargin, rightMargin } = this.pageSetup;
+    const paragraph = this.rulerParagraph();
+    if (!paragraph) return;
+    const index = this.activeBandPage() ?? paragraph.lines[0]?.pageIndex ?? this.pageForBandEntry();
+    const { contentWidth: width, leftMargin, rightMargin } = this.pageSetup.at(index);
     this.applyFormat({ type: "rulerIndent", marker, position, bounds: { width, leftMargin, rightMargin } });
   }
 
@@ -3239,8 +3306,9 @@ export class Workspace {
       this.invalidateFind();
       this.navigationPane.contentChanged();
       this.body?.emit(EditorEvents.documentChange, impact);
-      this.notifyStatus("content");
     }
+    // Section and header settings can change without dirtying a body paragraph.
+    this.notifyStatus("content");
     this.onSelectionChange(true);
   }
 
@@ -3320,7 +3388,8 @@ export class Workspace {
     const images: string[] = [];
     for (let i = 0; i < origins.length; i += 1) {
       const { width, height } = this.pageSetup.at(i);
-      draw.resize(width, height, 2);
+      // Printed pixels must not vary with the screen scale or the current zoom.
+      draw.resize(width, height, 2 / draw.dpr());
       draw.clear();
       draw.setFill("#ffffff");
       draw.fillRect(0, 0, width, height);
@@ -3717,6 +3786,94 @@ export class Workspace {
     this.pageSetup.assign(this.pageSetup.forSection(section, document.gutterAtTop));
   }
 
+  pageLayoutState() {
+    const doc = this.bodyDocument();
+    if (!doc || this.readOnly) return;
+    const story = this.selection.caret()?.story;
+    let section = this.currentSection();
+    if (story?.slot === "cell") {
+      let host = this.relayout.findCellHost(story.cell);
+      while (host?.parent.slot === "cell") host = this.relayout.findCellHost(host.parent.cell);
+      if (host?.parent.slot === "body") section = doc.sections[host.paragraph.sectionIndex];
+    } else if (story?.slot === "textbox" && !this.bandEdit) {
+      section = doc.sections[this.labelAt(this.pageForBandEntry()).sectionIndex];
+    }
+    const values = dimensions(section);
+    const canBreak = story?.slot === "body" && !!this.selection.primaryRange()?.collapsed() &&
+      !this.selection.caret()?.node?.data.paragraph?.isTable &&
+      !!columnGeometry(section?.columns, columnSpace(values, doc.gutterAtTop));
+    return {
+      canSplit: !!this.continuousBoundary(), grid: section?.docGridType ?? "default",
+      pitch: section?.linePitchPx, charSpace: section?.gridCharSpace, normalSize: normalSize(doc),
+      canBreak, index: section ? doc.sections.indexOf(section) : 0, count: Math.max(1, doc.sections.length),
+      columns: section?.columns, values, topGutter: doc.gutterAtTop, rtlGutter: section?.rtlGutter ?? false,
+    };
+  }
+
+  private continuousBoundary() {
+    const caret = this.selection.caret();
+    if (this.readOnly || caret?.story.slot !== "body" || !this.selection.primaryRange()?.collapsed()) return;
+    const current = caret.node?.data.paragraph;
+    const previous = current?.node?.pre?.data;
+    if (!current || !previous || previous.isTable || previous.attrs.endsSection || current.isTable) return;
+    return previous;
+  }
+
+  insertContinuousSection(): void {
+    const doc = this.bodyDocument();
+    const boundary = this.continuousBoundary();
+    if (!doc || !boundary) return;
+    const index = boundary.sectionIndex;
+    const empty = !doc.sections.length;
+    const first = doc.sections[index] ?? new Section();
+    const next = Object.assign(new Section(), first, {
+      breakType: "continuous" as const, pageNumStart: undefined, titlePg: false,
+      headers: new Map(first.headers), footers: new Map(first.footers),
+      inheritedHeaders: new Set(first.headers.keys()), inheritedFooters: new Set(first.footers.keys()),
+    });
+    const before = { endsSection: boundary.attrs.endsSection, sectionBreak: boundary.attrs.sectionBreak };
+    this.history.do({
+      do: () => {
+        if (empty) doc.sections.push(first);
+        doc.sections.splice(index + 1, 0, next);
+        boundary.attrs.endsSection = true;
+        boundary.attrs.sectionBreak = "continuous";
+        assignSections(doc);
+        this.reflowPageLayout(doc);
+      },
+      undo: () => {
+        doc.sections.splice(index + 1, 1);
+        if (empty) doc.sections.pop();
+        Object.assign(boundary.attrs, before);
+        assignSections(doc);
+        this.reflowPageLayout(doc);
+      },
+    });
+    this.notifyUi();
+  }
+
+  private reflowPageLayout(doc: Document): void {
+    this.applyPageSetup(doc);
+    this.disposeBands();
+    this.mountBands(doc);
+    this.syncBandExtents(doc);
+    this.commentMargin.invalidate();
+    this.relayout.layoutStory({ slot: "body" });
+    this.layout(false);
+    this.afterEdit(new EditImpact({ slot: "body" }, []));
+  }
+
+  setPageLayout(index: number | "all", patch: PagePatch): number | undefined {
+    const doc = this.bodyDocument();
+    if (!doc || this.readOnly) return;
+    const command = new PageLayoutCommand(doc, index, patch, () => this.reflowPageLayout(doc));
+    if (command.applicable) {
+      this.history.do(command);
+      this.notifyUi();
+    }
+    return command.invalidSection;
+  }
+
   private currentSection(): Section | undefined {
     const pos = this.selection.caret();
     const index = this.bandEdit?.sectionIndex ?? (
@@ -3733,7 +3890,7 @@ export class Workspace {
       const loaded = cache.get(story);
       if (loaded) return loaded;
       const editor = slot === "header" ? new HeaderEditor(shared) : new FooterEditor(shared);
-      editor.showMarks = this.showMarks;
+      editor.showMarks = this.showMarks && !this.readOnly;
       editor.attach().load(story).flush();
       cache.set(story, editor);
       return editor;

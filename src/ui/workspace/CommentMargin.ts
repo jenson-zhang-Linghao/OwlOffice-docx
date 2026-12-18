@@ -46,6 +46,7 @@ export class CommentMargin {
   private count = 0;
   private showSaved = true;
   private draft?: CommentDraft;
+  private draftHidden = false;
   private draftPage?: number;
   private active?: string;
   private anchors = new Map<string, CaretPos>();
@@ -113,7 +114,7 @@ export class CommentMargin {
   }
 
   private get hasMargin(): boolean {
-    return (this.showSaved && this.count > 0) || !!this.draft;
+    return (this.showSaved && this.count > 0) || (!!this.draft && !this.draftHidden);
   }
 
   get savedVisible(): boolean {
@@ -198,6 +199,14 @@ export class CommentMargin {
     localize(this.el);
     if (this.draft) localize(this.draft.form);
     this.invalidate();
+  }
+
+  hideDraft(hidden: boolean): void {
+    this.draftHidden = hidden;
+    if (!this.draft) return;
+    this.draft.form.hidden = hidden;
+    this.placementDirty = true;
+    this.el.hidden = !this.hasMargin;
   }
 
   closeDraft(): boolean {
@@ -358,7 +367,7 @@ export class CommentMargin {
       items.push({ comment, offsetY, anchored: y !== undefined });
       this.placements.set(page, items);
     }
-    if (this.draft) {
+    if (this.draft && !this.draftHidden) {
       const y = this.hit.caretBox(this.draft.anchor, ctx)?.y;
       const page = y === undefined ? Math.min(previousDraftPage, ctx.origins.length - 1) : pageFor(y);
       this.draftPage = page;

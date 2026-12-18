@@ -1,12 +1,19 @@
+import { CompoundFile } from "../../src/io/doc/CompoundFile";
+import { writeCompound } from "../../src/io/doc/writer/CompoundWriter";
+import { DocWriter } from "../../src/io/doc/DocWriter";
+import { legacyDocFixture } from "../fixtures/legacy-doc";
+import { DocReader } from "../../src/io/doc/DocReader";
 import { describe, expect, it, vi } from "vitest";
 import { createWordEditor } from "../../src/library";
 import { Block } from "../../src/model/block/Block";
 import { InsertCommand } from "../../src/edit/InsertCommand";
 import { documentStats } from "../../src/edit/DocumentStats";
+import { DocxWriter } from "../../src/io/docx/writer/DocxWriter";
 import { DocxReader } from "../../src/io/docx/reader/DocxReader";
 import { DocxPackage } from "../../src/io/docx/ooxml/DocxPackage";
 import { Paragraph } from "../../src/model/block/Paragraph";
 import { Document } from "../../src/model/document/Document";
+import { syncToc } from "../../src/model/toc/Toc";
 import { WordStreamBuilder } from "../../src/model/flatten/WordStreamBuilder";
 import { StoryPainter } from "../../src/render/story/StoryPainter";
 import { PagePainter } from "../../src/render/page/PagePainter";
@@ -61,6 +68,502 @@ function emptyDoc(): Document {
 }
 
 describe("Word editor embedding", () => {
+  it("自定义双栏预览、无效宽度和导出精度", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const editor = createWordEditor(container);
+    const click = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!.click();
+    const dialog = container.querySelector<HTMLDialogElement>(".ho-word-layout-dialog")!;
+    const field = (name: string) => dialog.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+    const change = (name: string, value: string) => {
+      field(name).value = value;
+      field(name).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      click("[data-tab=layout]");
+      click("[data-layout-field=columns]");
+      change("columns", "left");
+      expect(+field("leftColumn").value).toBeLessThan(+field("rightColumn").value);
+      change("columns", "right");
+      expect(+field("leftColumn").value).toBeGreaterThan(+field("rightColumn").value);
+      change("columns", "custom");
+      change("gap", "0.8");
+      change("leftColumn", "18");
+      click(".ho-word-layout-dialog button[type=submit]");
+      expect(dialog.open).toBe(true);
+      change("leftColumn", "5");
+      expect(field("rightColumn").value).toBe("10.12");
+      click(".ho-word-layout-dialog button[type=submit]");
+      const copy = await new DocxReader().read(await (await editor.exportFile()).arrayBuffer());
+      expect(copy.sections[0].columns?.items[0]).toEqual({ widthPx: 189, spacingPx: 454 / 15 });
+      click("[data-act=undo]");
+      click("[data-layout-field=columns]");
+      expect(field("columns").value).toBe("1");
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("页面设置支持预览、取消、实际换页尺寸和一次撤销", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const editor = createWordEditor(container);
+    const click = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!.click();
+    const dialog = container.querySelector<HTMLDialogElement>(".ho-word-layout-dialog")!;
+    const field = (name: string) => dialog.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+    const change = (name: string, value: string) => {
+      field(name).value = value;
+      field(name).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      click("[data-tab=layout]");
+      click("[data-layout-field=paper]");
+      change("paper", "A3");
+      expect(dialog.querySelector("output")?.textContent).toContain("29.7 × 42");
+      click(".ho-word-layout-dialog button[type=button]");
+      click("[data-layout-field=orientation]");
+      expect(field("paper").value).toBe("A4");
+      change("orientation", "landscape");
+      change("topMarginPx", "30");
+      click(".ho-word-layout-dialog button[type=submit]");
+      expect(dialog.open).toBe(true);
+      change("topMarginPx", "2");
+      change("columns", "3");
+      change("grid", "linesAndChars");
+      change("pitch", "20");
+      change("charSpace", "1.5");
+      change("gap", "25");
+      click(".ho-word-layout-dialog button[type=submit]");
+      expect(dialog.open).toBe(true);
+      change("gap", "0.8");
+      expect(dialog.querySelectorAll(".ho-word-layout-sheet span")).toHaveLength(3);
+      click(".ho-word-layout-dialog button[type=submit]");
+      expect(dialog.open).toBe(false);
+      expect(container.querySelector<HTMLButtonElement>("[data-act=undo]")?.disabled).toBe(false);
+      click("[data-act=undo]");
+      expect(container.querySelector(".ho-word-layout-summary")?.textContent).toContain("21 × 29.7");
+      click("[data-act=redo]");
+      const copy = await new DocxReader().read(await (await editor.exportFile()).arrayBuffer());
+      expect(copy.sections[0].docGridType).toBe("linesAndChars");
+      expect(copy.sections[0].linePitchPx).toBeCloseTo(20 * 4 / 3);
+      expect(copy.sections[0].gridCharSpace).toBe(6144);
+      expect(copy.sections[0].columns?.count).toBe(3);
+      expect(copy.sections[0].columns?.spacingPx).toBeCloseTo(cmToPx(.8), 1);
+      expect(copy.sections[0].orientation).toBe("landscape");
+      expect(copy.sections[0].topMarginPx).toBeCloseTo(cmToPx(2), 1);
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it.each(["accept", "reject"])("DOC 保存后重新打开，在审阅工具栏处理修订并再次保存 (%s)", async (action) => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const editor = createWordEditor(container);
+    const model = emptyDoc();
+    const p = model.paragraphs.head!.data;
+    p.blocks[0].text = "正文";
+    p.addBlock(Object.assign(new Block(), { text: "旧", revision: { kind: "del", id: "1", author: "甲" } }));
+    const click = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!.click();
+    try {
+      await editor.open(new File([new DocWriter().write(model)], "审阅.doc"));
+      click("[data-tab=review]");
+      click("[data-act=track-revisions]");
+      const input = container.querySelector<HTMLTextAreaElement>(".ho-word-ime")!;
+      input.value = "新";
+      input.dispatchEvent(new Event("input"));
+      const saved = await editor.exportFile();
+      expect(saved.name).toBe("审阅.doc");
+      const imported = (await new DocReader().read(await saved.arrayBuffer())).document;
+      expect(imported.trackRevisions).toBe(true);
+      expect(imported.paragraphs.head!.data.blocks.filter(b => b.revision).map(b => b.revision!.kind).sort()).toEqual(["del", "ins"]);
+      await editor.open(saved);
+      click("[data-tab=review]");
+      expect(container.querySelector("[data-act=track-revisions]")?.getAttribute("aria-pressed")).toBe("true");
+      click("[data-act=track-revisions]");
+      for (let i = 0; i < 2; i++) {
+        click("[data-act=next-revision]");
+        click("[data-act=" + action + "-revision]");
+      }
+      const output = (await new DocReader().read(await (await editor.exportFile()).arrayBuffer())).document;
+      expect(output.trackRevisions).toBe(false);
+      expect(output.paragraphText()).toEqual([action === "accept" ? "新正文" : "正文旧"]);
+      expect(output.paragraphs.head!.data.blocks.some(b => b.revision)).toBe(false);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("在 DOC 中定位和删除批注，撤销后保存仍保留选中范围", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const editor = createWordEditor(container);
+    const model = emptyDoc();
+    const p = model.paragraphs.head!.data;
+    p.blocks[0].text = "检查范围";
+    p.blocks[0].commentIds = ["3"];
+    p.addBlock(Object.assign(new Block(), { text: "1", commentRef: "3" }));
+    model.comments = [{ id: "3", author: "同事", text: "核对内容" }];
+    const click = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!.click();
+    const read = async () => (await new DocReader().read(await (await editor.exportFile()).arrayBuffer())).document;
+    try {
+      await editor.open(new File([new DocWriter().write(model)], "批注.doc"));
+      click("[data-tab=review]");
+      click("[data-act=next-comment]");
+      expect(container.querySelector("[data-margin-comment][aria-current]")?.textContent).toContain("核对内容");
+      click("[data-act=delete-comment]");
+      const removed = await read();
+      expect(removed.comments).toEqual([]);
+      expect(removed.paragraphText()).toEqual(["检查范围"]);
+      click("[data-act=undo]");
+      const restored = await read();
+      expect(restored.comments[0]).toMatchObject({ author: "同事", text: "核对内容" });
+      expect(restored.paragraphs.head!.data.blocks[0].commentIds).toEqual([restored.comments[0].id]);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("按实际输入格式保存，未编辑 DOC 保留原件，另存副本不改变默认格式", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const saved: File[] = [];
+    const editor = createWordEditor(container, { onSave: file => { saved.push(file); } });
+    const get = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    try {
+      const original = legacyDocFixture();
+      await editor.open(new File([original], "江西.docx"));
+      const first = await editor.exportFile();
+      expect(first.name).toBe("江西.doc");
+      expect(first.type).toBe("application/msword");
+      expect(new Uint8Array(await first.arrayBuffer())).toEqual(new Uint8Array(original));
+      const ime = get(".ho-word-ime") as HTMLTextAreaElement;
+      ime.value = "修改";
+      ime.dispatchEvent(new Event("input"));
+      ime.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(saved).toHaveLength(1));
+      const edited = await new DocReader().read(await saved[0].arrayBuffer());
+      expect(edited.document.paragraphText().join("")).toContain("修改");
+      get(".ho-word-save-as [data-drop-toggle]").click();
+      expect(get(".ho-word-save-as").classList.contains("is-open")).toBe(true);
+      get("[data-act=save-docx]").click();
+      await vi.waitFor(() => expect(saved).toHaveLength(2));
+      expect(saved[1].name).toBe("江西.docx");
+      expect((await new DocxReader().read(await saved[1].arrayBuffer())).paragraphText().join("")).toContain("修改");
+      expect((await editor.exportFile()).name).toBe("江西.doc");
+      editor.setTopBar({ saveAs: false });
+      expect(get(".ho-word-save-as").hidden).toBe(true);
+      expect(get("[data-act=save]").hidden).toBe(false);
+      editor.newDocument();
+      expect((await editor.exportFile()).name).toBe("未命名文档.docx");
+      expect((await editor.exportFile("doc")).type).toBe("application/msword");
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it.each(["Macros", "ObjectPool"] as const)("撤销全部修改后恢复包含 %s 的原始 DOC，重做后重新检查风险", async storage => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const onExportWarnings = vi.fn();
+    const editor = createWordEditor(container, { locale: "zh-CN", onExportWarnings });
+    const original = legacyDocFixture(storage);
+    const risk = storage === "Macros" ? "宏" : "嵌入对象";
+    const read = async () => (await editor.exportFile()).arrayBuffer();
+    const key = (key: string) => ime.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
+    const ime = container.querySelector<HTMLTextAreaElement>(".ho-word-ime")!;
+    try {
+      await editor.open(new File([original], "副本.doc"));
+      expect(editor.getDocSaveWarnings()).toEqual([]);
+      ime.value = "插入";
+      ime.dispatchEvent(new Event("input"));
+      editor.setReadOnly(true);
+      expect(editor.getDocSaveWarnings()).toEqual([risk]);
+      const edited = await read();
+      expect(new CompoundFile(edited).has(storage)).toBe(false);
+      expect((await new DocReader().read(edited)).document.paragraphText().join("")).toContain("插入");
+      expect(onExportWarnings).toHaveBeenCalledWith([risk]);
+      editor.setReadOnly(false);
+      key("z");
+      expect(editor.getDocSaveWarnings()).toEqual([]);
+      expect(new Uint8Array(await read())).toEqual(new Uint8Array(original));
+      expect(onExportWarnings).toHaveBeenCalledTimes(1);
+      key("y");
+      expect(editor.getDocSaveWarnings()).toEqual([risk]);
+      expect((await new DocReader().read(await read())).document.paragraphText().join("")).toContain("插入");
+      key("z");
+      container.querySelector<HTMLButtonElement>("[data-tab=review]")!.click();
+      container.querySelector<HTMLButtonElement>("[data-act=track-revisions]")!.click();
+      expect((await new DocReader().read(await read())).document.trackRevisions).toBe(true);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("更新 DOC 目录后撤销恢复原始页码，重做再次使用网页页码", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const editor = createWordEditor(container);
+    const ime = container.querySelector<HTMLTextAreaElement>(".ho-word-ime")!;
+    const key = (key: string) => ime.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
+    const page = async () => {
+      const saved = await editor.exportFile();
+      const { document: result } = await new DocReader().read(await saved.arrayBuffer());
+      expect(result.paragraphs.head!.data.getFullText()).toContain("编辑");
+      return result.paragraphs.toArray().find(p => p.toc?.role === "entry")?.toc?.pageText;
+    };
+    try {
+      const doc = emptyDoc();
+      const heading = new Paragraph(2);
+      heading.attrs.outlineLevel = 1;
+      heading.addBlock(Object.assign(new Block(), { text: "标题" }));
+      doc.addParagraph(heading);
+      syncToc(doc, heading);
+      doc.paragraphs.toArray()[2].toc!.pageText = "38";
+      await editor.open(new File([new DocWriter().write(doc)], "目录.doc"));
+      ime.value = "编辑";
+      ime.dispatchEvent(new Event("input"));
+      expect(await page()).toBe("38");
+      container.querySelector<HTMLButtonElement>("[data-tab=references]")!.click();
+      container.querySelector<HTMLButtonElement>("[data-reference-action=update-toc]")!.click();
+      expect(await page()).toBe("1");
+      key("z");
+      expect(await page()).toBe("38");
+      key("y");
+      expect(await page()).toBe("1");
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("仅接收 DOCX 的宿主可覆盖保存、快捷键和默认导出，显式格式优先", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const saved: File[] = [];
+    const editor = createWordEditor(container, { defaultSaveFormat: "docx", onSave: file => { saved.push(file); } });
+    try {
+      await editor.open(new File([legacyDocFixture()], "输入.DOC"));
+      const file = await editor.exportFile();
+      expect(file.name).toBe("输入.docx");
+      expect(file.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      expect([...new Uint8Array(await file.arrayBuffer()).slice(0, 4)]).toEqual([80, 75, 3, 4]);
+      expect((await editor.exportFile("doc")).name).toBe("输入.doc");
+      container.querySelector<HTMLButtonElement>("[data-act=save]")!.click();
+      await vi.waitFor(() => expect(saved).toHaveLength(1));
+      container.querySelector(".ho-word-ime")!.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true }));
+      await vi.waitFor(() => expect(saved).toHaveLength(2));
+      for (const f of saved) {
+        expect(f.type).toBe(file.type);
+        expect((await new DocxReader().read(await f.arrayBuffer())).paragraphText()).toEqual(["Hi\t江西\n正文"]);
+      }
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("DOCX 公式另存 DOC 失败时不上交文件，原格式仍可保存", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const onSave = vi.fn(), onError = vi.fn();
+    const editor = createWordEditor(container, { onSave, onError });
+    try {
+      const model = emptyDoc();
+      model.paragraphs.head!.data.blocks[0].mathXml = '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>';
+      await editor.open(new File([await new DocxWriter().write(model)], "公式.docx"));
+      expect(editor.getDocSaveWarnings()).toContain("公式");
+      container.querySelector<HTMLButtonElement>("[data-act=save-doc]")!.click();
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+      expect(onSave).not.toHaveBeenCalled();
+      await expect(editor.exportFile("doc")).rejects.toThrow(/DOCX/);
+      const file = await editor.exportFile();
+      expect(file.name).toBe("公式.docx");
+      const reloaded = await new DocxReader().read(await file.arrayBuffer());
+      expect(reloaded.paragraphs.head!.data.blocks[0].mathXml).toContain("oMath");
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("DOC 原件不提示重建风险，编辑后按当前语言提示并通知宿主", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const onExportWarnings = vi.fn();
+    const editor = createWordEditor(container, { locale: "zh-CN", onExportWarnings });
+    try {
+      const doc = new Document();
+      const p = new Paragraph(1);
+      p.addBlock(Object.assign(new Block(), { text: "测试" }));
+      doc.addParagraph(p);
+      const file = new CompoundFile(new DocWriter().write(doc));
+      const data = writeCompound(file.read("WordDocument")!, file.read("1Table")!, file.read("Data")!, { summary: Uint8Array.of(1) });
+      await editor.open(new File([data], "测试.doc"));
+      expect(editor.getDocSaveWarnings()).toEqual([]);
+      await editor.exportFile();
+      expect(onExportWarnings).not.toHaveBeenCalled();
+      const ime = container.querySelector<HTMLTextAreaElement>(".ho-word-ime")!;
+      ime.value = "新增";
+      ime.dispatchEvent(new Event("input"));
+      expect(editor.getDocSaveWarnings()).toEqual(["部分文档属性"]);
+      await editor.exportFile("docx");
+      expect(onExportWarnings).not.toHaveBeenCalled();
+      editor.setLocale("en");
+      await editor.exportFile();
+      expect(onExportWarnings).toHaveBeenCalledWith(["some document properties"]);
+      expect(container.querySelector(".ho-word-open-feedback")?.textContent).toContain("some document properties");
+      editor.newDocument();
+      expect(editor.getDocSaveWarnings()).toEqual([]);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("浏览期间可查找、缩放和复制，不改变正文、格式和撤销记录", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const onChange = vi.fn();
+    const onSave = vi.fn();
+    const editor = createWordEditor(container, { onChange, onSave });
+    const get = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    const ime = get(".ho-word-ime") as HTMLTextAreaElement;
+    const press = (key: string, ctrlKey = false) =>
+      ime.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
+    const bodyXml = async () => (await DocxPackage.open(await (await editor.exportFile()).arrayBuffer())).xml("word/document.xml");
+    try {
+      ime.value = "浏览测试";
+      ime.dispatchEvent(new Event("input"));
+      const before = await bodyXml();
+      expect(before).toContain("浏览测试");
+      onChange.mockClear();
+      get("[data-tab=view]").click();
+      get("[data-view-action=read]").click();
+      expect(editor.isReadOnly()).toBe(true);
+      expect(ime.readOnly).toBe(true);
+      expect(get(".ho-word-caret").hidden).toBe(true);
+      expect(get(".ho-word-tabs").hidden).toBe(true);
+      expect(get(".ho-word-reading-tools").hidden).toBe(false);
+      expect(container.querySelector("[data-page]:not([hidden])")).toBeNull();
+      expect(get("[data-act=save]").hidden).toBe(true);
+      expect(get("[data-act=print]").hidden).toBe(false);
+
+      ime.value = "不可写";
+      ime.dispatchEvent(new Event("input"));
+      ime.dispatchEvent(new CompositionEvent("compositionend", { data: "输入" }));
+      expect(ime.dispatchEvent(new Event("paste", { cancelable: true }))).toBe(false);
+      for (const key of ["Enter", "Backspace", "Delete"]) expect(press(key)).toBe(false);
+      for (const key of ["b", "x", "z", "y", "s", "v"]) expect(press(key, true)).toBe(false);
+      get("[data-act=bold]").click();
+      get("[data-reading=width]").click();
+      expect(get("[data-reading=width]").getAttribute("aria-pressed")).toBe("true");
+      get(".ho-word-scroll").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      expect(Array.from(container.querySelectorAll<HTMLElement>(".ho-word-contextmenu [data-act]"),
+        button => button.dataset.act)).toEqual(["copy", "find"]);
+      press("Escape");
+      expect(get(".ho-word-contextmenu").hidden).toBe(true);
+      expect(editor.isReadOnly()).toBe(true);
+      press("h", true);
+      expect(get("[data-findbar]").hidden).toBe(true);
+      expect(document.activeElement).toBe(get('.ho-word-navigation input[type="search"]'));
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(get(".ho-word-navigation").hidden).toBe(true);
+      expect(editor.isReadOnly()).toBe(true);
+      expect(await bodyXml()).toBe(before);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(onSave).not.toHaveBeenCalled();
+
+      press("Escape");
+      expect(editor.isReadOnly()).toBe(false);
+      expect(ime.readOnly).toBe(false);
+      expect(get("[data-page=view]").hidden).toBe(false);
+      press("z", true);
+      expect(await bodyXml()).not.toContain("浏览测试");
+      press("y", true);
+      expect(await bodyXml()).toBe(before);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("宿主锁定浏览模式后，切换语言、打开文档和快捷键都不能解锁", async () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const previousLocale = currentLocale();
+    const editor = createWordEditor(container, { readOnly: true, topBar: { open: false } });
+    const get = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    try {
+      expect(editor.isReadOnly()).toBe(true);
+      editor.setLocale("en");
+      await editor.open(await editor.exportFile());
+      editor.setTopBar({ save: true, print: false });
+      expect(get(".ho-word-reading-tools strong").textContent).toBe("Viewing");
+      expect(get("[data-reading=edit]").hidden).toBe(true);
+      get("[data-reading=edit]").click();
+      get(".ho-word-ime").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(editor.isReadOnly()).toBe(true);
+      expect(get("[data-act=open]").hidden).toBe(true);
+      expect(get("[data-act=print]").hidden).toBe(true);
+      expect(get("[data-act=save]").hidden).toBe(true);
+      editor.setReadOnly(false);
+      expect(editor.isReadOnly()).toBe(false);
+      expect(get("[data-act=save]").hidden).toBe(false);
+      expect(get("[data-act=print]").hidden).toBe(true);
+      get("[data-tab=view]").click();
+      get("[data-view-action=read]").click();
+      get("[data-reading=edit]").click();
+      expect(editor.isReadOnly()).toBe(false);
+    } finally {
+      editor.destroy();
+      setLocale(previousLocale);
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
   it("applies independent top bar settings before and after changing language", async () => {
     const canvas = stubCanvas2d();
     const container = document.createElement("div");
@@ -78,7 +581,13 @@ describe("Word editor embedding", () => {
     const visibleSeparators = () => topBar().querySelectorAll(".ho-word-qat-split:not([hidden])").length;
     try {
       expect(topBar().querySelector('[data-select="zoom"]')).toBeNull();
-      expect(visibleControls()).toEqual(["undo", "redo", "new", "save"]);
+      expect(visibleControls()).toEqual(["undo", "redo", "new", "save", "saveAs"]);
+      for (const button of container.querySelectorAll(".ho-word-qat > button, .ho-word-reading-tools button")) {
+        expect(button.querySelector("svg")).not.toBeNull();
+        expect(button.textContent?.trim()).toBe("");
+        expect(button.getAttribute("aria-label")).toBeTruthy();
+        expect(button.getAttribute("title")).toBeTruthy();
+      }
       expect(visibleSeparators()).toBe(1);
 
       editor.setTopBar({ undo: false, redo: false, new: false, save: false });
@@ -91,10 +600,10 @@ describe("Word editor embedding", () => {
       editor.setLocale("zh-CN");
       editor.newDocument();
       expect(topBar().hidden).toBe(false);
-      expect(visibleControls()).toEqual(["save", "locale"]);
+      expect(visibleControls()).toEqual(["save", "saveAs", "locale"]);
       expect(container.querySelector('[data-zoom="reset"]')).not.toBeNull();
       expect(visibleSeparators()).toBe(1);
-      expect(topBar().querySelector('[data-act="save"]')?.textContent).toBe("保存");
+      expect(topBar().querySelector('[data-act="save"]')?.getAttribute("aria-label")).toBe("保存");
       expect(container.querySelector('[data-tab="home"]')?.textContent).toBe("开始");
     } finally {
       editor.destroy();
@@ -150,6 +659,39 @@ describe("Word editor embedding", () => {
 });
 
 describe("Workspace 视图与导航", () => {
+  it("浏览模式允许复制选区，阻止撤销和编辑命令，切回后恢复批注草稿", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const doc = emptyDoc();
+    try {
+      workspace.load(doc);
+      workspace.history.do(new InsertCommand(workspace, "原文"));
+      const words = doc.words;
+      workspace.selection.setFlow(new CaretPos({ slot: "body" }, words.head, false),
+        new CaretPos({ slot: "body" }, words.tail, true));
+      workspace.beginComment();
+      const draft = host.querySelector<HTMLTextAreaElement>("[data-comment-text]")!;
+      draft.value = "尚未提交";
+      workspace.setReadOnly(true);
+      expect(host.querySelector("[data-comment-form]:not([hidden])")).toBeNull();
+      expect(workspace.history.undo()).toBe(false);
+      workspace.history.do(new InsertCommand(workspace, "改写"));
+      expect(doc.paragraphs.head!.data.getFullText()).toBe("原文");
+      const copy = vi.spyOn(workspace.clipboard, "write").mockResolvedValue();
+      host.querySelector(".ho-word-ime")!.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true }));
+      expect(copy.mock.calls[0][0].text).toContain("原文");
+      workspace.setReadOnly(false);
+      expect(host.querySelector<HTMLTextAreaElement>("[data-comment-text]")?.value).toBe("尚未提交");
+      expect(workspace.history.canUndo()).toBe(true);
+    } finally {
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
   it("通过视图显示标尺，随页面移动并将拖动保存为一次可撤销的段落格式修改", async () => {
     const canvas = stubCanvas2d();
     const host = document.createElement("div");
@@ -968,6 +1510,80 @@ describe("Workspace 整表选择与操作", () => {
     }
   });
 
+  it("表格属性按选区设置跨页断行，混合值、撤销和两种格式重开保留行标志", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    const ribbonHost = document.createElement("div");
+    document.body.append(ribbonHost, host);
+    const workspace = new Workspace(host);
+    workspace.load(emptyDoc());
+    workspace.insertTable(3, 2);
+    const table = workspace.bodyDocument()!.paragraphs.toArray().find((p) => p.table)!.table!;
+    const cell = table.rows[0].cells[0];
+    const row = table.rows[0];
+    row.cellMargin = { left: 24 };
+    cell.margin = { right: 12 };
+    workspace.selection.collapse(new CaretPos({ slot: "cell", cell }, cell.document.words.head, false));
+    const ribbon = new Ribbon(ribbonHost, {
+      formatState: () => workspace.formatState(""),
+      applyTableLayout: (action) => workspace.applyTableLayout(action),
+    } as RibbonHost);
+    workspace.onUi(() => ribbon.sync());
+    const button = (selector: string) => ribbonHost.querySelector<HTMLButtonElement>(selector)!;
+    try {
+      button("[data-tab=table]").click();
+      expect(ribbonHost.querySelector("[data-page=table]")?.hasAttribute("hidden")).toBe(false);
+      const more = button("[data-table-more] > [data-drop-toggle]");
+      const open = () => {
+        more.click();
+        button("[data-table-more-section]").click();
+        return ribbonHost.querySelector<HTMLSelectElement>('[name="rowBreak"]')!;
+      };
+      const apply = () => button("[data-table-tool=properties]").click();
+      const flags = () => table.rows.map(r => r.keepOnPage);
+      const control = open();
+      expect(control.value).toBe("allow");
+      control.value = "keep";
+      apply();
+      expect(flags()).toEqual([true, false, false]);
+      workspace.history.undo();
+      expect(flags()).toEqual([false, false, false]);
+      workspace.history.redo();
+      expect(flags()).toEqual([true, false, false]);
+      const saved = await new DocxReader().read(await workspace.exportDocx());
+      const doc = await new DocReader().read(new DocWriter().write(workspace.bodyDocument()!));
+      for (const model of [saved, doc.document]) {
+        expect(model.paragraphs.toArray().find(p => p.table)!.table!.rows.map(r => r.keepOnPage)).toEqual(flags());
+      }
+
+      row.legacyKeepOnPageOnly = true;
+      workspace.applyTableLayout({ type: "select", scope: "column" });
+      expect(open().value).toBe("");
+      ribbonHost.querySelector<HTMLSelectElement>('[data-table-form="properties"] [name="align"]')!.value = "center";
+      apply();
+      expect(table.align).toBe("center");
+      expect(flags()).toEqual([true, false, false]);
+      expect(row.legacyKeepOnPageOnly).toBe(true);
+      open().value = "allow";
+      apply();
+      expect(flags()).toEqual([false, false, false]);
+      expect(row.legacyKeepOnPageOnly).toBe(false);
+      workspace.history.undo();
+      expect(flags()).toEqual([true, false, false]);
+      expect(row.legacyKeepOnPageOnly).toBe(true);
+      open().value = "keep";
+      apply();
+      expect(flags()).toEqual([true, true, true]);
+      expect(row.legacyKeepOnPageOnly).toBe(true);
+    } finally {
+      ribbon.destroy();
+      workspace.dispose();
+      host.remove();
+      ribbonHost.remove();
+      canvas.mockRestore();
+    }
+  });
+
   it("表格布局菜单修改实际列宽和对齐，并可撤销及保存为 DOCX", async () => {
     const canvas = stubCanvas2d();
     const host = document.createElement("div");
@@ -1202,6 +1818,193 @@ describe("Workspace 整表选择与操作", () => {
       });
       workspace.history.undo();
       expect(direction.textDirection).toBeUndefined();
+    } finally {
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("首次输入、撤销、重做及新分支后立即刷新工具栏", () => {
+    const canvas = stubCanvas2d();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const editor = createWordEditor(container);
+    try {
+      const ime = container.querySelector<HTMLTextAreaElement>(".ho-word-ime")!;
+      const undo = container.querySelector<HTMLButtonElement>("[data-act=undo]")!;
+      const redo = container.querySelector<HTMLButtonElement>("[data-act=redo]")!;
+      const type = () => { ime.value = "新"; ime.dispatchEvent(new Event("input")); };
+      const state = () => [!undo.disabled, !redo.disabled];
+      expect(state()).toEqual([false, false]);
+      type();
+      expect(state()).toEqual([true, false]);
+      undo.click();
+      expect(state()).toEqual([false, true]);
+      redo.click();
+      expect(state()).toEqual([true, false]);
+      undo.click();
+      type();
+      expect(state()).toEqual([true, false]);
+    } finally {
+      editor.destroy();
+      container.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("浮动表格切回嵌入型，撤销重做和双格式写回不重复表格", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const scroll = host.querySelector<HTMLElement>(".ho-word-scroll")!;
+    Object.defineProperties(scroll, { clientWidth: { value: 900 }, clientHeight: { value: 650 } });
+    scroll.getBoundingClientRect = () => DOMRect.fromRect({ width: 900, height: 650 });
+    try {
+      workspace.load(emptyDoc());
+      workspace.insertTable(3, 2);
+      const model = workspace.bodyDocument()!;
+      const hostPara = model.paragraphs.toArray().find(p => p.isTable)!;
+      const table = hostPara.table!;
+      const cell = table.rows[0].cells[0];
+      workspace.selection.collapse(new CaretPos({ slot: "cell", cell }, cell.document.words.head));
+      const inline = () => model.words.toArray().filter(w => w.table === table);
+      workspace.applyTableLayout({ type: "select", scope: "table" });
+      const word = inline()[0];
+      workspace.applyTableLayout({ type: "properties", floating: true, width: 175, align: "right", gap: 12, height: 0 });
+      expect(inline()).toHaveLength(0);
+      expect(hostPara.hasAnchor).toBe(true);
+      expect(workspace.selection.caret()?.story.slot).toBe("cell");
+      expect(workspace.hitTester.cellBoxes(cell, workspace.hitContext())).toHaveLength(1);
+      workspace.history.undo();
+      expect(inline()[0]).toBe(word);
+      workspace.history.redo();
+      expect(inline()).toHaveLength(0);
+      const docx = await new DocxReader().read(await workspace.exportDocx());
+      const doc = (await new DocReader().read(new DocWriter().write(model))).document;
+      for (const saved of [docx, doc]) {
+        const tables = saved.paragraphs.toArray().filter(p => p.isTable);
+        expect(tables).toHaveLength(1);
+        expect(tables[0].hasAnchor).toBe(true);
+        expect(tables[0].table?.anchorSet).toMatchObject({ leftAlign: "right", distLeft: 12, distRight: 12 });
+      }
+      workspace.applyTableLayout({ type: "properties", floating: false, height: 0 });
+      expect(inline()).toHaveLength(1);
+      expect(hostPara.hasAnchor).toBe(false);
+      workspace.history.undo();
+      expect(inline()).toHaveLength(0);
+      workspace.history.redo();
+      expect(inline()).toHaveLength(1);
+    } finally {
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("跨页纵向合并拆分保留文字和不等宽列，DOC 与 DOCX 重开结构相同", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const scroll = host.querySelector<HTMLElement>(".ho-word-scroll")!;
+    Object.defineProperties(scroll, { clientWidth: { value: 900 }, clientHeight: { value: 650 } });
+    scroll.getBoundingClientRect = () => DOMRect.fromRect({ width: 900, height: 650 });
+    try {
+      const row = (n: number) => `<w:tr><w:trPr><w:trHeight w:val="900" w:hRule="atLeast"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>甲${n}</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>乙${n}</w:t></w:r></w:p></w:tc></w:tr>`;
+      const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body><w:tbl><w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="3600"/></w:tblGrid>
+        ${Array.from({ length: 10 }, (_, n) => row(n)).join("")}
+        </w:tbl><w:sectPr><w:pgSz w:w="9000" w:h="5400"/>
+        <w:pgMar w:top="600" w:bottom="600" w:left="900" w:right="900"/></w:sectPr></w:body></w:document>`;
+      const reader = new DocxReader();
+      const model = reader.readPackage(DocxPackage.fromParts({ texts: { "word/document.xml": xml } }));
+      workspace.load(model);
+      const table = model.paragraphs.head!.data.table!;
+      const cell = table.rows[0].cells[0];
+      workspace.selection.collapse(new CaretPos({ slot: "cell", cell }, cell.document.words.head));
+      workspace.applyTableLayout({ type: "select", scope: "column" });
+      workspace.applyTableLayout({ type: "merge" });
+      const verify = async (span: number) => {
+        expect(cell.rowSpan).toBe(span);
+        const docx = await reader.read(await workspace.exportDocx());
+        const doc = (await new DocReader().read(new DocWriter().write(model))).document;
+        for (const saved of [docx, doc]) {
+          const t = saved.paragraphs.head!.data.table!;
+          expect(t.rows).toHaveLength(10);
+          expect(t.columns.map(c => c.width)).toEqual([120, 240]);
+          expect(t.rows[0].cells[0].rowSpan).toBe(span);
+          expect(t.rows.flatMap(r => r.cells.flatMap(c => c.document.paragraphText())).join("").match(/甲[0-9]/g))
+            .toEqual(Array.from({length:10}, (_, i) => "甲" + i));
+        }
+      };
+      await verify(10);
+      expect(workspace.hitTester.cellBoxes(cell, workspace.hitContext()).length).toBeGreaterThan(1);
+      workspace.applyTableLayout({ type: "split-selection", rows: 10, columns: 1 });
+      await verify(1);
+      workspace.history.undo();
+      expect(cell.rowSpan).toBe(10);
+      workspace.history.redo();
+      expect(cell.rowSpan).toBe(1);
+    } finally {
+      workspace.dispose();
+      host.remove();
+      canvas.mockRestore();
+    }
+  });
+
+  it("续页第二行表头输入、撤销、重做保留光标所在页，保存只写一次", async () => {
+    const canvas = stubCanvas2d();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const workspace = new Workspace(host);
+    const scroll = host.querySelector<HTMLElement>(".ho-word-scroll")!;
+    Object.defineProperties(scroll, { clientWidth: { value: 900 }, clientHeight: { value: 650 } });
+    scroll.getBoundingClientRect = () => DOMRect.fromRect({ width: 900, height: 650 });
+    try {
+      const row = (label: string, header = false) => `<w:tr><w:trPr>${header ? "<w:tblHeader/>" : ""}
+        <w:cantSplit/><w:trHeight w:val="750" w:hRule="exact"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>${label}</w:t></w:r></w:p></w:tc></w:tr>`;
+      const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body><w:tbl><w:tblGrid><w:gridCol w:w="4800"/></w:tblGrid>
+        ${row("汇总", true)}${row("项目", true)}${row("明细").repeat(9)}
+        </w:tbl><w:sectPr><w:pgSz w:w="9000" w:h="5400"/>
+        <w:pgMar w:top="600" w:bottom="600" w:left="900" w:right="900"/></w:sectPr></w:body></w:document>`;
+      const reader = new DocxReader();
+      const model = reader.readPackage(DocxPackage.fromParts({ texts: { "word/document.xml": xml } }));
+      workspace.load(model);
+      const table = model.paragraphs.head!.data.table!;
+      const cell = table.rows[1].cells[0];
+      const hit = workspace.hitTester;
+      const boxes = hit.cellBoxes(cell, workspace.hitContext());
+      expect(boxes.length).toBeGreaterThanOrEqual(3);
+      const target = boxes[2];
+      const pos = hit.hit(target.x + 8, target.y + 10, workspace.hitContext())!;
+      expect(pos.node?.data.char).toBe("项");
+      workspace.selection.collapse(pos);
+      const check = () => {
+        const caret = hit.caretBox(workspace.selection.caret()!, workspace.hitContext())!;
+        expect(caret.y).toBeGreaterThanOrEqual(target.y);
+        expect(caret.y).toBeLessThan(target.y + target.height);
+      };
+      check();
+      workspace.history.do(new InsertCommand(workspace, "新"));
+      check();
+      workspace.history.undo();
+      check();
+      workspace.history.redo();
+      check();
+      const docx = await reader.read(await workspace.exportDocx());
+      const doc = (await new DocReader().read(new DocWriter().write(model))).document;
+      for (const saved of [docx, doc]) {
+        const rows = saved.paragraphs.toArray().find(p => p.table)!.table!.rows;
+        expect(rows).toHaveLength(11);
+        expect(rows.filter(r => r.header)).toHaveLength(2);
+        expect(rows[1].cells[0].document.paragraphText().join("")).toBe("新项目");
+      }
     } finally {
       workspace.dispose();
       host.remove();

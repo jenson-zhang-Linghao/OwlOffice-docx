@@ -248,6 +248,22 @@ describe("StoryLayout", () => {
     expect(slices.at(-1)!.tableRowTo).toBe(4);
   });
 
+  it("非网格段落中的行内图保留字体行距，不按图片高度乘倍数", () => {
+    const document = new Document();
+    const first = paragraph("前文");
+    first.attrs = { lineRule: "exact", line: "600" };
+    const pic = new Paragraph(2);
+    pic.attrs = { lineRule: "auto", line: "360", snapToGrid: "0" };
+    const drawing = Object.assign(new Drawing(), { width: 90, height: 100, position: "inline" as const });
+    pic.addBlock(Object.assign(new Block(), { drawing, style: { wEastAsia: "宋体", fontSizePx: 16 } }));
+    document.addParagraph(first);
+    document.addParagraph(pic);
+    new WordStreamBuilder().buildStoryOnly(document);
+    const lines = layout(document, 200, 152);
+    expect(lines[1].height).toBeCloseTo(100 + 16 * (83 / 64 * 1.5 - 1));
+    expect(lines[1].top).toBeCloseTo(152);
+  });
+
   it("行高至少等于行内图片高度", () => {
     const document = new Document();
     const p = new Paragraph(1);

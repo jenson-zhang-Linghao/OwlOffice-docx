@@ -58,6 +58,20 @@ describe("InsertObjectCommand", () => {
     expect(blocks.find((block) => block.text.includes("x"))?.charType).toBeUndefined();
   });
 
+  it("分栏符可撤销和重做，保留两侧文字", () => {
+    const document = doc("ab");
+    const selection = new Selection();
+    selection.collapse(new CaretPos(body, document.words.head!, true));
+    const history = new History();
+    history.do(new InsertObjectCommand(ctx(document, selection), { type: "pageBreak", kind: "column" }));
+    const runs = () => document.paragraphs.head!.data.blocks.map(b => b.charType || b.text);
+    expect(runs()).toEqual(["a", "column", "b"]);
+    history.undo();
+    expect(document.paragraphs.head!.data.getFullText()).toBe("ab");
+    history.redo();
+    expect(runs()).toEqual(["a", "column", "b"]);
+  });
+
   it("分页符可以撤销", () => {
     const document = doc("ab");
     const selection = new Selection();
